@@ -2,6 +2,7 @@
 
 import {
   ArrowUpLeft,
+  BarChart3,
   CalendarClock,
   CheckCircle2,
   Clock,
@@ -13,35 +14,22 @@ import {
 } from "lucide-react";
 import type {
   CommunityMember,
+  GovernorateGroup,
   MemberStatus,
   MembersSummary,
-  ProjectStage,
 } from "@/lib/backend";
+import { STAGE_LABELS, STATUS_META } from "@/lib/constants";
 
-const STAGE_LABELS: Record<ProjectStage, string> = {
-  idea: "فكرة لسه في البداية",
-  mvp: "شغال على MVP",
-  live: "عندي Startup قائم",
-};
-
-const STATUS_BADGE: Record<MemberStatus, { label: string; cls: string }> = {
-  new: {
-    label: "جديد",
-    cls: "border-sky-400/30 bg-sky-400/10 text-sky-300",
-  },
-  approved: {
-    label: "مقبول",
-    cls: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
-  },
-  rejected: {
-    label: "مرفوض",
-    cls: "border-rose-400/30 bg-rose-400/10 text-rose-300",
-  },
-};
+function formatShortDayLabel(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${Number(parts[2])}/${Number(parts[1])}`;
+}
 
 export function OverviewSection({
   summary,
   recentMembers,
+  governorates,
   onOpenMembersFilter,
   onOpenMembersGovernorate,
   onSelectMember,
@@ -49,6 +37,7 @@ export function OverviewSection({
 }: {
   summary: MembersSummary | undefined;
   recentMembers: CommunityMember[];
+  governorates?: GovernorateGroup[];
   onOpenMembersFilter: (status: "all" | MemberStatus) => void;
   onOpenMembersGovernorate?: (govCode: string) => void;
   onSelectMember: (member: CommunityMember) => void;
@@ -61,6 +50,18 @@ export function OverviewSection({
   const last7Days = summary?.last7DaysCount ?? 0;
   const approvalRate = summary?.approvalRate ?? 0;
 
+  const latestQueue = summary?.recentMembers ?? recentMembers;
+  const dailyTrend = summary?.dailyRegistrations ?? [];
+  const maxDailyCount = Math.max(1, ...dailyTrend.map((d) => d.count));
+  const last14DaysTotal = dailyTrend.reduce((acc, d) => acc + d.count, 0);
+
+  const govLinkedMap = new Map(
+    (governorates ?? []).map((g) => [
+      g.code,
+      g.isActive && g.inviteUrl.trim().length > 0,
+    ]),
+  );
+
   const ideaCount = summary?.byStage.idea ?? 0;
   const mvpCount = summary?.byStage.mvp ?? 0;
   const liveCount = summary?.byStage.live ?? 0;
@@ -69,21 +70,21 @@ export function OverviewSection({
   const stageBars = [
     {
       key: "idea",
-      label: "فكرة لسه في البداية",
+      label: STAGE_LABELS.idea,
       count: ideaCount,
       pct: total > 0 ? Math.round((ideaCount / stageTotal) * 100) : 0,
       barClass: "bg-emerald-400",
     },
     {
       key: "mvp",
-      label: "شغال على MVP",
+      label: STAGE_LABELS.mvp,
       count: mvpCount,
       pct: total > 0 ? Math.round((mvpCount / stageTotal) * 100) : 0,
       barClass: "bg-[#FDC903]",
     },
     {
       key: "live",
-      label: "عندي Startup قائم",
+      label: STAGE_LABELS.live,
       count: liveCount,
       pct: total > 0 ? Math.round((liveCount / stageTotal) * 100) : 0,
       barClass: "bg-sky-400",
@@ -177,6 +178,84 @@ export function OverviewSection({
         </div>
       </div>
 
+      {/* Daily Registration Growth Chart */}
+      {dailyTrend.length > 0 && (
+        <section className="rounded-2xl border border-white/10 bg-[#04143D]/80 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BarChart3
+                className="h-4 w-4 text-[#FDC903]"
+                aria-hidden="true"
+              />
+              <div>
+                <h2 className="text-sm font-bold text-white">
+                  نمو التسجيلات خلال آخر 14 يوماً
+                </h2>
+                <p className="text-xs text-slate-400">
+                  متابعة التفاعل اليومي بتوقيت القاهرة
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 text-xs">
+              <span className="rounded-full border border-[#FDC903]/30 bg-[#FDC903]/10 px-3 py-1 font-semibold text-[#FFD93D]">
+                إجمالي الفترة: {last14DaysTotal} عضو
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-5 overflow-x-auto pb-1">
+            <div
+              dir="ltr"
+              style={{
+                gridTemplateColumns: `repeat(${dailyTrend.length}, minmax(0, 1fr))`,
+              }}
+              className="grid min-w-[460px] items-end gap-1.5 sm:min-w-0 sm:gap-2.5"
+            >
+            {dailyTrend.map((day, idx) => {
+              const heightPct =
+                day.count > 0
+                  ? Math.max(14, Math.round((day.count / maxDailyCount) * 100))
+                  : 6;
+              const isToday = idx === dailyTrend.length - 1;
+              return (
+                <div
+                  key={day.date}
+                  title={`${day.date}: ${day.count} مسجل`}
+                  className="flex flex-col items-center gap-1.5"
+                >
+                  <span className="h-4 font-latin text-[10px] font-bold text-[#FFD93D]">
+                    {day.count > 0 ? day.count : ""}
+                  </span>
+                  <div className="flex h-28 w-full items-end rounded-lg bg-[#020D2B]/70 p-0.5">
+                    <div
+                      style={{ height: `${heightPct}%` }}
+                      className={`w-full rounded-md transition-all duration-500 ${
+                        day.count > 0
+                          ? isToday
+                            ? "bg-gradient-to-t from-[#FDC903] to-amber-300 shadow-[0_0_12px_rgba(253,201,3,0.35)]"
+                            : "bg-gradient-to-t from-sky-500/80 to-[#FDC903]/90"
+                          : "bg-white/[0.06]"
+                      }`}
+                    />
+                  </div>
+                  <span
+                    className={`font-latin text-[10px] ${
+                      isToday
+                        ? "font-bold text-[#FDC903]"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {formatShortDayLabel(day.date)}
+                  </span>
+                </div>
+              );
+            })}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Stage Breakdown & Recent Queue */}
       <div className="grid gap-5 lg:grid-cols-5">
         {/* Stage Breakdown */}
@@ -221,7 +300,7 @@ export function OverviewSection({
                 أحدث الطلبات الواردة
               </h2>
               <p className="mt-0.5 text-xs text-slate-400">
-                راجع وقابل الطلبات الجديدة بسرعة
+                تحديث تلقائي لآخر الأعضاء بغض النظر عن فلاتر البحث
               </p>
             </div>
 
@@ -235,14 +314,14 @@ export function OverviewSection({
             </button>
           </div>
 
-          {recentMembers.length === 0 ? (
+          {latestQueue.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate-400">
               لا توجد طلبات مسجلة حتى الآن.
             </p>
           ) : (
             <div className="divide-y divide-white/[0.07]">
-              {recentMembers.slice(0, 5).map((member) => {
-                const badge = STATUS_BADGE[member.status];
+              {latestQueue.slice(0, 6).map((member) => {
+                const badge = STATUS_META[member.status];
                 return (
                   <div
                     key={member.id}
@@ -257,7 +336,8 @@ export function OverviewSection({
                         {member.fullName}
                       </p>
                       <p className="mt-0.5 truncate text-xs text-slate-400">
-                        {member.governorateName} • {STAGE_LABELS[member.stage]} •{" "}
+                        {member.governorateName} • {STAGE_LABELS[member.stage]}{" "}
+                        •{" "}
                         <span dir="ltr" className="font-latin">
                           {member.whatsapp}
                         </span>
@@ -266,18 +346,17 @@ export function OverviewSection({
 
                     <div className="flex items-center gap-2">
                       <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.cls}`}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.badgeClass}`}
                       >
                         {badge.label}
                       </span>
-
                       {member.status === "new" && (
                         <button
                           type="button"
                           onClick={() => onQuickApprove(member.id)}
-                          className="cursor-pointer rounded-lg bg-[#FDC903] px-2.5 py-1 text-xs font-bold text-[#000B27] hover:bg-[#FFD93D]"
+                          className="cursor-pointer rounded-lg border border-emerald-400/35 bg-emerald-400/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-400/20"
                         >
-                          قبول
+                          قبول سريع
                         </button>
                       )}
                     </div>
@@ -299,7 +378,7 @@ export function OverviewSection({
             </h2>
           </div>
           <span className="text-xs text-slate-400">
-            أكثر المحافظات تسجيلاً في المجتمع
+            حالة ربط الجروبات وأكثر المحافظات تسجيلاً
           </span>
         </div>
 
@@ -312,6 +391,8 @@ export function OverviewSection({
             {(summary?.byGovernorate ?? []).map((item) => {
               const pct =
                 total > 0 ? Math.round((item.count / total) * 100) : 0;
+              const isKnownGov = item.code !== "unspecified";
+              const isLinked = isKnownGov ? govLinkedMap.get(item.code) : undefined;
               return (
                 <button
                   key={item.code}
@@ -333,9 +414,22 @@ export function OverviewSection({
                       style={{ width: `${Math.max(8, pct)}%` }}
                     />
                   </div>
-                  <p className="mt-1.5 font-latin text-[10px] text-slate-400">
-                    {pct}% من إجمالي المسجلين
-                  </p>
+                  <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                    <p className="font-latin text-[10px] text-slate-400">
+                      {pct}% من المسجلين
+                    </p>
+                    {isKnownGov && isLinked !== undefined && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                          isLinked
+                            ? "bg-emerald-500/15 text-emerald-300"
+                            : "bg-amber-500/15 text-amber-300"
+                        }`}
+                      >
+                        {isLinked ? "جروب مفعّل" : "بدون جروب"}
+                      </span>
+                    )}
+                  </div>
                 </button>
               );
             })}

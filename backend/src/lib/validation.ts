@@ -127,6 +127,16 @@ export const loginSchema = z.object({
     .min(6, "كلمة المرور يجب أن تكون 6 أحرف على الأقل."),
 });
 
+export const changePasswordSchema = z.object({
+  currentPassword: z
+    .string({ required_error: "كلمة المرور الحالية مطلوبة." })
+    .min(1, "كلمة المرور الحالية مطلوبة."),
+  newPassword: z
+    .string({ required_error: "كلمة المرور الجديدة مطلوبة." })
+    .min(8, "كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.")
+    .max(100, "كلمة المرور الجديدة طويلة جداً."),
+});
+
 export const memberQuerySchema = z.object({
   search: z
     .string()
@@ -157,8 +167,96 @@ export const updateStatusSchema = z.object({
   }),
 });
 
+export const createMemberSchema = z
+  .object({
+    fullName: z
+      .string({ required_error: "من فضلك اكتب اسم العضو بالكامل." })
+      .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
+      .refine((v) => v.length >= 2, "الاسم يجب أن يكون حرفين على الأقل.")
+      .refine((v) => v.length <= 80, "الاسم طويل جداً (الحد الأقصى 80 حرفاً)."),
+    email: z
+      .string({ required_error: "البريد الإلكتروني مطلوب." })
+      .transform((v) => stripControlChars(v).trim().toLowerCase())
+      .refine(
+        (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
+        "البريد الإلكتروني غير صحيح.",
+      ),
+    countryCode: z.string().trim().max(8).optional().default("EG"),
+    whatsapp: z.string({ required_error: "رقم الواتساب مطلوب." }),
+    governorate: z
+      .enum(["unspecified", ...GOVERNORATE_CODES])
+      .optional()
+      .default("unspecified"),
+    stage: z.enum(PROJECT_STAGES).optional().default("idea"),
+    status: z.enum(MEMBER_STATUSES).optional().default("approved"),
+    projectBrief: z
+      .string()
+      .optional()
+      .default("")
+      .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n"))
+      .refine(
+        (v) => v.length <= MAX_BRIEF_LENGTH,
+        `النبذة طويلة جداً (الحد الأقصى ${MAX_BRIEF_LENGTH} حرفاً).`,
+      ),
+    adminNotes: z
+      .string()
+      .max(1000, "ملاحظات الإدارة يجب ألا تتجاوز 1000 حرف.")
+      .optional()
+      .default("")
+      .transform((v) => stripControlChars(v).trim()),
+  })
+  .transform((data, ctx) => {
+    const normalized = normalizeWhatsapp(data.whatsapp, data.countryCode);
+    if (!normalized) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["whatsapp"],
+        message:
+          "رقم الواتساب غير مكتمل أو ينقصه كود الدولة الصحيح (مثال: +201012345678).",
+      });
+      return z.NEVER;
+    }
+
+    return {
+      fullName: data.fullName,
+      email: data.email,
+      whatsapp: normalized,
+      governorate: data.governorate,
+      stage: data.stage,
+      status: data.status,
+      projectBrief: data.projectBrief,
+      adminNotes: data.adminNotes,
+    };
+  });
+
 export const updateMemberSchema = z
   .object({
+    fullName: z
+      .string()
+      .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
+      .refine((v) => v.length >= 2, "الاسم يجب أن يكون حرفين على الأقل.")
+      .refine((v) => v.length <= 80, "الاسم طويل جداً.")
+      .optional(),
+    email: z
+      .string()
+      .transform((v) => stripControlChars(v).trim().toLowerCase())
+      .refine(
+        (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
+        "البريد الإلكتروني غير صحيح.",
+      )
+      .optional(),
+    countryCode: z.string().trim().max(8).optional().default("EG"),
+    whatsapp: z.string().optional(),
+    governorate: z.enum(["unspecified", ...GOVERNORATE_CODES]).optional(),
+    stage: z.enum(PROJECT_STAGES).optional(),
+    projectBrief: z
+      .string()
+      .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n"))
+      .refine(
+        (v) => v.length <= MAX_BRIEF_LENGTH,
+        `النبذة طويلة جداً (الحد الأقصى ${MAX_BRIEF_LENGTH} حرفاً).`,
+      )
+      .optional(),
     status: z.enum(MEMBER_STATUSES).optional(),
     adminNotes: z
       .string()
@@ -166,10 +264,50 @@ export const updateMemberSchema = z
       .transform((v) => stripControlChars(v).trim())
       .optional(),
   })
-  .refine(
-    (data) => data.status !== undefined || data.adminNotes !== undefined,
-    { message: "لا توجد بيانات للتحديث." },
-  );
+  .transform((data, ctx) => {
+    let normalizedWhatsapp: string | undefined;
+    if (data.whatsapp !== undefined) {
+      normalizedWhatsapp = normalizeWhatsapp(data.whatsapp, data.countryCode);
+      if (!normalizedWhatsapp) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["whatsapp"],
+          message:
+            "رقم الواتساب غير مكتمل أو ينقصه كود الدولة الصحيح (مثال: +201012345678).",
+        });
+        return z.NEVER;
+      }
+    }
+
+    const hasUpdates =
+      data.fullName !== undefined ||
+      data.email !== undefined ||
+      normalizedWhatsapp !== undefined ||
+      data.governorate !== undefined ||
+      data.stage !== undefined ||
+      data.projectBrief !== undefined ||
+      data.status !== undefined ||
+      data.adminNotes !== undefined;
+
+    if (!hasUpdates) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "لا توجد بيانات للتحديث.",
+      });
+      return z.NEVER;
+    }
+
+    return {
+      fullName: data.fullName,
+      email: data.email,
+      whatsapp: normalizedWhatsapp,
+      governorate: data.governorate,
+      stage: data.stage,
+      projectBrief: data.projectBrief,
+      status: data.status,
+      adminNotes: data.adminNotes,
+    };
+  });
 
 export const bulkStatusSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(100),
@@ -246,6 +384,18 @@ export const updateGovernoratesSchema = z.object({
     )
     .min(1)
     .max(30),
+});
+
+export const testEmailSchema = z.object({
+  to: z
+    .string()
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim().toLowerCase())
+    .refine(
+      (v) => !v || (EMAIL_PATTERN.test(v) && v.length <= 120),
+      "اكتب بريد إلكتروني صحيح لإرسال الرسالة التجريبية.",
+    ),
 });
 
 export const uuidParamSchema = z.string().uuid("معرّف العضو غير صالح.");

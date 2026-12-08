@@ -54,6 +54,11 @@ export interface MembersSummary {
     nameAr: string;
     count: number;
   }>;
+  recentMembers?: CommunityMember[];
+  dailyRegistrations?: Array<{
+    date: string;
+    count: number;
+  }>;
 }
 
 export interface MembersResponse {
@@ -99,6 +104,57 @@ export function buildWhatsAppUrl(
   return message
     ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
     : `https://wa.me/${digits}`;
+}
+
+/** Composes the personalized welcome message including the member's governorate group link when active. */
+export function composeMemberWelcomeMessage(
+  member: Pick<CommunityMember, "fullName" | "governorate" | "governorateName">,
+  settings: CommunitySettings | null,
+  governorates?: GovernorateGroup[],
+): { message: string; matchedGroupName: string | null } {
+  const firstName = member.fullName.split(" ")[0] || member.fullName;
+  const template =
+    settings?.welcomeMessageTemplate ||
+    "أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.";
+  let message = template.replaceAll("{name}", firstName);
+
+  const matchedGroup = governorates?.find(
+    (g) =>
+      g.code === member.governorate &&
+      g.isActive &&
+      Boolean(g.inviteUrl.trim()),
+  );
+  const groupUrl =
+    matchedGroup?.inviteUrl.trim() || settings?.effectiveInviteUrl || "";
+
+  if (groupUrl) {
+    const label = matchedGroup
+      ? `جروب ${member.governorateName}`
+      : "جروب المجتمع";
+    message += `\nرابط الانضمام لـ${label}: ${groupUrl}`;
+  }
+
+  return {
+    message,
+    matchedGroupName: matchedGroup ? member.governorateName : null,
+  };
+}
+
+/** Builds a ready-to-send WhatsApp deep link using the member's personalized welcome message. */
+export function buildPersonalizedWhatsAppUrl(
+  member: Pick<
+    CommunityMember,
+    "fullName" | "whatsapp" | "governorate" | "governorateName"
+  >,
+  settings: CommunitySettings | null,
+  governorates?: GovernorateGroup[],
+): string | null {
+  const { message } = composeMemberWelcomeMessage(
+    member,
+    settings,
+    governorates,
+  );
+  return buildWhatsAppUrl(member.whatsapp, message);
 }
 
 export function getBackendApiUrl(): string {

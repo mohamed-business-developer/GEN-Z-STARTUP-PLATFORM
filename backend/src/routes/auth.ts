@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { Router } from "express";
 import { getPool } from "../db/pool.js";
-import { loginSchema } from "../lib/validation.js";
+import { changePasswordSchema, loginSchema } from "../lib/validation.js";
 import {
   getAuthAdmin,
   requireAdmin,
@@ -95,4 +95,61 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
 authRouter.get("/me", requireAdmin, (req, res) => {
   const admin = getAuthAdmin(res);
   res.json({ ok: true, admin });
+});
+
+authRouter.post("/change-password", requireAdmin, async (req, res, next) => {
+  try {
+    const admin = getAuthAdmin(res);
+    if (!admin) {
+      res.status(401).json({ ok: false, message: "غير مصرح لك." });
+      return;
+    }
+
+    const parsed = changePasswordSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        message:
+          parsed.error.issues[0]?.message ?? "بيانات كلمة المرور غير صالحة.",
+      });
+      return;
+    }
+
+    const pool = getPool();
+    const rowRes = await pool.query<{ password_hash: string }>(
+      "SELECT password_hash FROM admins WHERE id = $1 LIMIT 1",
+      [admin.sub],
+    );
+
+    const existing = rowRes.rows[0];
+    if (!existing) {
+      res.status(404).json({ ok: false, message: "حساب الإدارة غير موجود." });
+      return;
+    }
+
+    const isCurrentValid = await bcrypt.compare(
+      parsed.data.currentPassword,
+      existing.password_hash,
+    );
+    if (!isCurrentValid) {
+      res.status(400).json({
+        ok: false,
+        message: "كلمة المرور الحالية غير صحيحة.",
+      });
+      return;
+    }
+
+    const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
+    await pool.query("UPDATE admins SET password_hash = $1 WHERE id = $2", [
+      newHash,
+      admin.sub,
+    ]);
+
+    res.json({
+      ok: true,
+      message: "تم تحديث كلمة مرور الإدارة بنجاح.",
+    });
+  } catch (error) {
+    next(error);
+  }
 });

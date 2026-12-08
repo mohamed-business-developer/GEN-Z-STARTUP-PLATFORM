@@ -341,13 +341,16 @@ export function buildNotificationEmail(payload: NewMemberEmailPayload): {
   return { subject, text, html };
 }
 
-/** Sends a new-member notification email via Resend or SMTP without failing registration. */
-export async function sendNewMemberNotificationEmail(
-  payload: NewMemberEmailPayload,
-): Promise<void> {
-  const to = payload.to.trim();
+async function deliverEmail(options: {
+  to: string;
+  replyTo?: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<"resend" | "smtp" | null> {
+  const to = options.to.trim();
   if (!to) {
-    return;
+    return null;
   }
 
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
@@ -359,13 +362,8 @@ export async function sendNewMemberNotificationEmail(
     Number.isInteger(smtpPortRaw) && smtpPortRaw > 0 ? smtpPortRaw : 465;
 
   if (!resendApiKey && (!smtpUser || !smtpPass)) {
-    console.info(
-      "[EMAIL NOTIFIER] Skipped email notification — configure SMTP_USER + SMTP_PASS (or RESEND_API_KEY) in environment variables.",
-    );
-    return;
+    return null;
   }
-
-  const { subject, text, html } = buildNotificationEmail(payload);
 
   if (resendApiKey) {
     const from =
@@ -381,10 +379,10 @@ export async function sendNewMemberNotificationEmail(
       body: JSON.stringify({
         from,
         to: [to],
-        reply_to: payload.email,
-        subject,
-        text,
-        html,
+        ...(options.replyTo ? { reply_to: options.replyTo } : {}),
+        subject: options.subject,
+        text: options.text,
+        html: options.html,
       }),
       signal: AbortSignal.timeout(8000),
     });
@@ -395,11 +393,10 @@ export async function sendNewMemberNotificationEmail(
         `Resend API failed (${response.status}): ${errorBody.slice(0, 200)}`,
       );
     }
-    return;
+    return "resend";
   }
 
-  const from =
-    process.env.MAIL_FROM?.trim() || `Gen Z Startup <${smtpUser}>`;
+  const from = process.env.MAIL_FROM?.trim() || `Gen Z Startup <${smtpUser}>`;
 
   const transporter = createTransport({
     host: smtpHost,
@@ -417,9 +414,68 @@ export async function sendNewMemberNotificationEmail(
   await transporter.sendMail({
     from,
     to,
+    ...(options.replyTo ? { replyTo: options.replyTo } : {}),
+    subject: options.subject,
+    text: options.text,
+    html: options.html,
+  });
+
+  return "smtp";
+}
+
+/** Sends a new-member notification email via Resend or SMTP without failing registration. */
+export async function sendNewMemberNotificationEmail(
+  payload: NewMemberEmailPayload,
+): Promise<void> {
+  const to = payload.to.trim();
+  if (!to) {
+    return;
+  }
+
+  const { subject, text, html } = buildNotificationEmail(payload);
+  const provider = await deliverEmail({
+    to,
     replyTo: payload.email,
     subject,
     text,
     html,
   });
+
+  if (!provider) {
+    console.info(
+      "[EMAIL NOTIFIER] Skipped email notification — configure SMTP_USER + SMTP_PASS (or RESEND_API_KEY) in environment variables.",
+    );
+  }
+}
+
+/** Sends an interactive test email from Admin Settings and reports exact configuration issues. */
+export async function sendTestNotificationEmail(
+  to: string,
+): Promise<{ provider: "resend" | "smtp" }> {
+  const { subject, text, html } = buildNotificationEmail({
+    to,
+    memberId: "test-notification",
+    fullName: "رسالة تجريبية — لوحة إدارة المجتمع",
+    email: to,
+    whatsapp: "+201000000000",
+    governorateName: "القاهرة",
+    stage: "mvp",
+    projectBrief:
+      "هذه رسالة اختبار تلقائية من إعدادات لوحة الإدارة للتأكد من أن إشعارات البريد الإلكتروني تعمل بشكل سليم.",
+  });
+
+  const provider = await deliverEmail({
+    to,
+    subject: `[اختبار الإشعارات] ${subject}`,
+    text,
+    html,
+  });
+
+  if (!provider) {
+    throw new Error(
+      "إرسال الإيميل غير مُفعّل في متغيرات بيئة الـ Backend (أضف RESEND_API_KEY أو SMTP_USER + SMTP_PASS).",
+    );
+  }
+
+  return { provider };
 }

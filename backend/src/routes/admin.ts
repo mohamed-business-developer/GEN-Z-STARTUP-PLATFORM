@@ -9,11 +9,14 @@ import {
   updateCommunitySettings,
 } from "../db/settings.js";
 import { getGovernorateNameAr } from "../lib/governorates.js";
+import { sendTestNotificationEmail } from "../lib/mailer.js";
 import {
   bulkIdsSchema,
   bulkStatusSchema,
+  createMemberSchema,
   type MemberSort,
   memberQuerySchema,
+  testEmailSchema,
   updateGovernoratesSchema,
   updateMemberSchema,
   updateSettingsSchema,
@@ -67,6 +70,44 @@ function serializeMember(row: MemberRow) {
   };
 }
 
+function buildMemberFilterClause(filters: {
+  search: string;
+  stage: "all" | "idea" | "mvp" | "live";
+  status: "all" | "new" | "approved" | "rejected";
+  governorate: string;
+}): { whereClause: string; params: unknown[] } {
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+
+  if (filters.stage !== "all") {
+    params.push(filters.stage);
+    conditions.push(`stage = $${params.length}`);
+  }
+
+  if (filters.status !== "all") {
+    params.push(filters.status);
+    conditions.push(`status = $${params.length}`);
+  }
+
+  if (filters.governorate !== "all") {
+    params.push(filters.governorate);
+    conditions.push(`governorate = $${params.length}`);
+  }
+
+  if (filters.search) {
+    params.push(`%${filters.search}%`);
+    const idx = params.length;
+    conditions.push(
+      `(full_name ILIKE $${idx} OR email ILIKE $${idx} OR whatsapp ILIKE $${idx} OR project_brief ILIKE $${idx} OR admin_notes ILIKE $${idx})`,
+    );
+  }
+
+  return {
+    whereClause: conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "",
+    params,
+  };
+}
+
 adminRouter.get("/members", async (req, res, next) => {
   try {
     const parsed = memberQuerySchema.safeParse(req.query);
@@ -79,34 +120,12 @@ adminRouter.get("/members", async (req, res, next) => {
     }
 
     const { search, stage, status, governorate, sort, page, limit } = parsed.data;
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-
-    if (stage !== "all") {
-      params.push(stage);
-      conditions.push(`stage = $${params.length}`);
-    }
-
-    if (status !== "all") {
-      params.push(status);
-      conditions.push(`status = $${params.length}`);
-    }
-
-    if (governorate !== "all") {
-      params.push(governorate);
-      conditions.push(`governorate = $${params.length}`);
-    }
-
-    if (search) {
-      params.push(`%${search}%`);
-      const idx = params.length;
-      conditions.push(
-        `(full_name ILIKE $${idx} OR email ILIKE $${idx} OR whatsapp ILIKE $${idx} OR project_brief ILIKE $${idx} OR admin_notes ILIKE $${idx})`,
-      );
-    }
-
-    const whereClause =
-      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    const { whereClause, params } = buildMemberFilterClause({
+      search,
+      stage,
+      status,
+      governorate,
+    });
     const orderBy = ORDER_BY_CLAUSE[sort];
     const offset = (page - 1) * limit;
 
@@ -117,6 +136,8 @@ adminRouter.get("/members", async (req, res, next) => {
       filteredCountResult,
       summaryResult,
       governorateBreakdownResult,
+      recentMembersResult,
+      dailyTrendResult,
     ] = await Promise.all([
       pool.query<MemberRow>(
         `SELECT ${MEMBER_SELECT_COLUMNS}
@@ -159,7 +180,33 @@ adminRouter.get("/members", async (req, res, next) => {
         FROM members
         GROUP BY governorate
         ORDER BY COUNT(*) DESC, governorate ASC
-        LIMIT 8
+        LIMIT 12
+      `),
+      pool.query<MemberRow>(
+        `SELECT ${MEMBER_SELECT_COLUMNS}
+         FROM members
+         ORDER BY created_at DESC
+         LIMIT 6`,
+      ),
+      pool.query<{
+        date: string;
+        count: string;
+      }>(`
+        WITH days AS (
+          SELECT generate_series(
+            (NOW() AT TIME ZONE 'Africa/Cairo')::date - INTERVAL '13 days',
+            (NOW() AT TIME ZONE 'Africa/Cairo')::date,
+            INTERVAL '1 day'
+          )::date AS day
+        )
+        SELECT
+          TO_CHAR(d.day, 'YYYY-MM-DD') AS date,
+          COUNT(m.id)::text AS count
+        FROM days d
+        LEFT JOIN members m
+          ON (m.created_at AT TIME ZONE 'Africa/Cairo')::date = d.day
+        GROUP BY d.day
+        ORDER BY d.day ASC
       `),
     ]);
 
@@ -196,8 +243,113 @@ adminRouter.get("/members", async (req, res, next) => {
           nameAr: getGovernorateNameAr(item.governorate),
           count: Number(item.count ?? 0),
         })),
+        recentMembers: recentMembersResult.rows.map(serializeMember),
+        dailyRegistrations: dailyTrendResult.rows.map((item) => ({
+          date: item.date,
+          count: Number(item.count ?? 0),
+        })),
       },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.get("/members/export", async (req, res, next) => {
+  try {
+    const parsed = memberQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        message: "معاملات التصدير غير صالحة.",
+      });
+      return;
+    }
+
+    const { search, stage, status, governorate, sort } = parsed.data;
+    const { whereClause, params } = buildMemberFilterClause({
+      search,
+      stage,
+      status,
+      governorate,
+    });
+    const orderBy = ORDER_BY_CLAUSE[sort];
+
+    const result = await getPool().query<MemberRow>(
+      `SELECT ${MEMBER_SELECT_COLUMNS}
+       FROM members
+       ${whereClause}
+       ORDER BY ${orderBy}
+       LIMIT 5000`,
+      params,
+    );
+
+    res.json({
+      ok: true,
+      members: result.rows.map(serializeMember),
+      totalExported: result.rows.length,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.post("/members", async (req, res, next) => {
+  try {
+    const bodyCheck = createMemberSchema.safeParse(req.body ?? {});
+    if (!bodyCheck.success) {
+      res.status(400).json({
+        ok: false,
+        message: bodyCheck.error.issues[0]?.message ?? "بيانات العضو غير صالحة.",
+      });
+      return;
+    }
+
+    const data = bodyCheck.data;
+    try {
+      const inserted = await getPool().query<MemberRow>(
+        `INSERT INTO members (
+           full_name,
+           email,
+           whatsapp,
+           governorate,
+           stage,
+           status,
+           project_brief,
+           admin_notes
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING ${MEMBER_SELECT_COLUMNS}`,
+        [
+          data.fullName,
+          data.email,
+          data.whatsapp,
+          data.governorate,
+          data.stage,
+          data.status,
+          data.projectBrief,
+          data.adminNotes,
+        ],
+      );
+
+      res.status(201).json({
+        ok: true,
+        member: serializeMember(inserted.rows[0]),
+      });
+    } catch (dbErr: unknown) {
+      const pgCode =
+        typeof dbErr === "object" && dbErr && "code" in dbErr
+          ? String((dbErr as { code?: unknown }).code)
+          : "";
+      if (pgCode === "23505") {
+        res.status(409).json({
+          ok: false,
+          message: "هذا البريد الإلكتروني مسجل بالفعل في قائمة الأعضاء.",
+        });
+        return;
+      }
+      throw dbErr;
+    }
   } catch (error) {
     next(error);
   }
@@ -223,6 +375,36 @@ adminRouter.patch("/members/:id", async (req, res, next) => {
     const updates: string[] = ["updated_at = NOW()"];
     const params: unknown[] = [];
 
+    if (bodyCheck.data.fullName !== undefined) {
+      params.push(bodyCheck.data.fullName);
+      updates.push(`full_name = $${params.length}`);
+    }
+
+    if (bodyCheck.data.email !== undefined) {
+      params.push(bodyCheck.data.email);
+      updates.push(`email = $${params.length}`);
+    }
+
+    if (bodyCheck.data.whatsapp !== undefined) {
+      params.push(bodyCheck.data.whatsapp);
+      updates.push(`whatsapp = $${params.length}`);
+    }
+
+    if (bodyCheck.data.governorate !== undefined) {
+      params.push(bodyCheck.data.governorate);
+      updates.push(`governorate = $${params.length}`);
+    }
+
+    if (bodyCheck.data.stage !== undefined) {
+      params.push(bodyCheck.data.stage);
+      updates.push(`stage = $${params.length}`);
+    }
+
+    if (bodyCheck.data.projectBrief !== undefined) {
+      params.push(bodyCheck.data.projectBrief);
+      updates.push(`project_brief = $${params.length}`);
+    }
+
     if (bodyCheck.data.status !== undefined) {
       params.push(bodyCheck.data.status);
       updates.push(`status = $${params.length}`);
@@ -234,23 +416,38 @@ adminRouter.patch("/members/:id", async (req, res, next) => {
     }
 
     params.push(idCheck.data);
-    const updated = await getPool().query<MemberRow>(
-      `UPDATE members
-       SET ${updates.join(", ")}
-       WHERE id = $${params.length}
-       RETURNING ${MEMBER_SELECT_COLUMNS}`,
-      params,
-    );
+    try {
+      const updated = await getPool().query<MemberRow>(
+        `UPDATE members
+         SET ${updates.join(", ")}
+         WHERE id = $${params.length}
+         RETURNING ${MEMBER_SELECT_COLUMNS}`,
+        params,
+      );
 
-    if (updated.rowCount === 0) {
-      res.status(404).json({ ok: false, message: "العضو غير موجود." });
-      return;
+      if (updated.rowCount === 0) {
+        res.status(404).json({ ok: false, message: "العضو غير موجود." });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        member: serializeMember(updated.rows[0]),
+      });
+    } catch (dbErr: unknown) {
+      const pgCode =
+        typeof dbErr === "object" && dbErr && "code" in dbErr
+          ? String((dbErr as { code?: unknown }).code)
+          : "";
+      if (pgCode === "23505") {
+        res.status(409).json({
+          ok: false,
+          message: "هذا البريد الإلكتروني مستخدم لعضو آخر بالفعل.",
+        });
+        return;
+      }
+      throw dbErr;
     }
-
-    res.json({
-      ok: true,
-      member: serializeMember(updated.rows[0]),
-    });
   } catch (error) {
     next(error);
   }
@@ -389,6 +586,42 @@ adminRouter.put("/settings", async (req, res, next) => {
     res.json({ ok: true, settings });
   } catch (error) {
     next(error);
+  }
+});
+
+adminRouter.post("/settings/test-email", async (req, res) => {
+  try {
+    const parsed = testEmailSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "البريد الإلكتروني غير صالح.",
+      });
+      return;
+    }
+
+    const settings = await getCommunitySettings();
+    const targetEmail = parsed.data.to || settings.effectiveNotificationEmail;
+
+    if (!targetEmail) {
+      res.status(400).json({
+        ok: false,
+        message: "أدخل بريد استقبال الإشعارات أولاً أو اضبطه في البيئة.",
+      });
+      return;
+    }
+
+    const { provider } = await sendTestNotificationEmail(targetEmail);
+    res.json({
+      ok: true,
+      message: `تم إرسال رسالة الاختبار بنجاح إلى ${targetEmail} عبر ${provider.toUpperCase()}.`,
+    });
+  } catch (error) {
+    const errMsg =
+      error instanceof Error
+        ? error.message
+        : "تعذر إرسال الإيميل التجريبي.";
+    res.status(400).json({ ok: false, message: errMsg });
   }
 });
 

@@ -5,24 +5,14 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2, Lock } from "lucide-react";
 import logoImg from "@/assets/logo.png";
-import { useIsClient } from "@/lib/use-is-client";
 
 export function LoginForm() {
   const router = useRouter();
-  const isClient = useIsClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  if (!isClient) {
-    return (
-      <div className="w-full max-w-md rounded-3xl border border-white/12 bg-[#04143D]/90 p-8 text-center text-sm text-slate-300 shadow-[0_24px_80px_rgba(0,0,0,0.6)]">
-        جاري تجهيز صفحة تسجيل الدخول...
-      </div>
-    );
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,6 +84,7 @@ export function LoginForm() {
             type="email"
             dir="ltr"
             autoComplete="email"
+            suppressHydrationWarning
             placeholder="admin@genzstartup.com"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
@@ -115,6 +106,7 @@ export function LoginForm() {
               type={showPassword ? "text" : "password"}
               dir="ltr"
               autoComplete="current-password"
+              suppressHydrationWarning
               placeholder="••••••••"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
