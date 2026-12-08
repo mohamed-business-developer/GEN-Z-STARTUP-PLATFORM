@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Loader2, Save, ShieldCheck } from "lucide-react";
+import { Loader2, Mail, Save, ShieldCheck } from "lucide-react";
 import type { CommunityPlatform, CommunitySettings } from "@/lib/backend";
 
 export function SettingsSection({
@@ -24,6 +24,12 @@ export function SettingsSection({
     settings?.welcomeMessageTemplate ??
       "أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.",
   );
+  const [emailNotificationsEnabled, setEmailNotificationsEnabled] = useState(
+    settings?.emailNotificationsEnabled ?? true,
+  );
+  const [notificationEmail, setNotificationEmail] = useState(
+    settings?.notificationEmail ?? "",
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -43,6 +49,8 @@ export function SettingsSection({
           communityPlatform,
           communityInviteUrl,
           welcomeMessageTemplate: welcomeTemplate,
+          emailNotificationsEnabled,
+          notificationEmail,
         }),
       });
 
@@ -61,6 +69,8 @@ export function SettingsSection({
       setCommunityPlatform(data.settings.communityPlatform);
       setCommunityInviteUrl(data.settings.communityInviteUrl);
       setWelcomeTemplate(data.settings.welcomeMessageTemplate);
+      setEmailNotificationsEnabled(data.settings.emailNotificationsEnabled);
+      setNotificationEmail(data.settings.notificationEmail);
       onSettingsUpdated(data.settings);
       setSuccessMsg(
         "تم حفظ إعدادات المجتمع وتطبيقها فوراً على الموقع العام.",
@@ -177,6 +187,72 @@ export function SettingsSection({
           onChange={(event) => setWelcomeTemplate(event.target.value)}
           className="w-full resize-none rounded-xl border border-white/12 bg-[#020D2B] px-3.5 py-2.5 text-sm leading-6 text-white focus:border-[#FDC903] focus:outline-none"
         />
+      </div>
+
+      {/* Email Notifications */}
+      <div className="space-y-4 rounded-2xl border border-white/10 bg-[#020D2B]/90 p-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-start gap-2.5">
+            <Mail
+              className="mt-0.5 h-4 w-4 shrink-0 text-[#FDC903]"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="text-sm font-semibold text-white">
+                إشعارات البريد الإلكتروني لطلبات الانضمام
+              </p>
+              <p className="mt-0.5 text-xs text-slate-400">
+                استلام إيميل فوري بتفاصيل العضو ورابط واتساب عند تسجيل أي عضو
+                جديد.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="تفعيل إشعارات البريد الإلكتروني"
+            aria-checked={emailNotificationsEnabled}
+            onClick={() => setEmailNotificationsEnabled((prev) => !prev)}
+            className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer items-center rounded-full p-1 transition-colors ${
+              emailNotificationsEnabled ? "bg-[#FDC903]" : "bg-slate-700"
+            }`}
+          >
+            <span
+              className={`h-5 w-5 rounded-full bg-[#000B27] transition-transform ${
+                emailNotificationsEnabled ? "-translate-x-6" : "translate-x-0"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div>
+          <label
+            htmlFor="notificationEmail"
+            className="mb-2 block text-xs font-medium text-slate-200"
+          >
+            البريد المستقبِل للإشعارات (اتركه فارغاً لاستخدام بريد الإدارة
+            الافتراضي)
+          </label>
+          <input
+            id="notificationEmail"
+            type="email"
+            dir="ltr"
+            placeholder={
+              settings?.effectiveNotificationEmail || "you@gmail.com"
+            }
+            value={notificationEmail}
+            onChange={(event) => setNotificationEmail(event.target.value)}
+            className="w-full rounded-xl border border-white/12 bg-[#04143D] px-3.5 py-2.5 text-left text-sm text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none"
+          />
+          {settings?.effectiveNotificationEmail && (
+            <p className="mt-1.5 text-[11px] text-slate-400">
+              البريد الفعلي المستخدم حالياً:{" "}
+              <span dir="ltr" className="font-mono text-[#FDC903]">
+                {settings.effectiveNotificationEmail}
+              </span>
+            </p>
+          )}
+        </div>
       </div>
 
       {errorMsg && (

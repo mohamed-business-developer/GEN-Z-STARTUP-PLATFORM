@@ -1,6 +1,8 @@
+import { waitUntil } from "@vercel/functions";
 import { Router } from "express";
 import { getPool } from "../db/pool.js";
 import { getCommunitySettings } from "../db/settings.js";
+import { sendNewMemberNotificationEmail } from "../lib/mailer.js";
 import { registerSchema } from "../lib/validation.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 
@@ -111,12 +113,13 @@ publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
     const inserted = await pool.query<{
       id: string;
       full_name: string;
-      stage: string;
+      stage: "idea" | "mvp" | "live";
       status: string;
+      created_at: string;
     }>(
       `INSERT INTO members (full_name, email, whatsapp, stage, project_brief)
        VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, full_name, stage, status`,
+       RETURNING id, full_name, stage, status, created_at`,
       [fullName, email, whatsapp, stage, projectBrief],
     );
 
@@ -130,6 +133,29 @@ publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
       inviteUrl: settings.effectiveInviteUrl,
       inviteConfigured: Boolean(settings.effectiveInviteUrl),
     });
+
+    if (
+      settings.emailNotificationsEnabled &&
+      settings.effectiveNotificationEmail
+    ) {
+      waitUntil(
+        sendNewMemberNotificationEmail({
+          to: settings.effectiveNotificationEmail,
+          memberId: member.id,
+          fullName: member.full_name,
+          email,
+          whatsapp,
+          stage: member.stage,
+          projectBrief,
+          createdAt: member.created_at,
+        }).catch((mailError: unknown) => {
+          console.error(
+            "Failed to send new member notification email:",
+            mailError instanceof Error ? mailError.message : mailError,
+          );
+        }),
+      );
+    }
   } catch (error) {
     next(error);
   }

@@ -46,8 +46,16 @@ CREATE TABLE IF NOT EXISTS community_settings (
   community_platform TEXT NOT NULL DEFAULT 'whatsapp' CHECK (community_platform IN ('whatsapp', 'discord')),
   community_invite_url TEXT NOT NULL DEFAULT '',
   welcome_message_template TEXT NOT NULL DEFAULT 'أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.',
+  email_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  notification_email TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE community_settings
+  ADD COLUMN IF NOT EXISTS email_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE community_settings
+  ADD COLUMN IF NOT EXISTS notification_email TEXT NOT NULL DEFAULT '';
 
 INSERT INTO community_settings (id) VALUES (1)
 ON CONFLICT (id) DO NOTHING;

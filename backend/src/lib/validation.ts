@@ -155,6 +155,16 @@ export const updateSettingsSchema = z.object({
       (v) => v.length <= 500,
       "رسالة الترحيب يجب ألا تتجاوز 500 حرف.",
     ),
+  emailNotificationsEnabled: z.boolean().optional().default(true),
+  notificationEmail: z
+    .string()
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim().toLowerCase())
+    .refine(
+      (v) => !v || (EMAIL_PATTERN.test(v) && v.length <= 120),
+      "اكتب بريد إلكتروني صحيح لاستلام الإشعارات.",
+    ),
 });
 
 export const uuidParamSchema = z.string().uuid("معرّف العضو غير صالح.");

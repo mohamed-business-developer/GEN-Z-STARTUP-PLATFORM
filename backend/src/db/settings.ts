@@ -6,12 +6,29 @@ export interface CommunitySettings {
   communityPlatform: "whatsapp" | "discord";
   communityInviteUrl: string;
   welcomeMessageTemplate: string;
+  emailNotificationsEnabled: boolean;
+  notificationEmail: string;
   effectiveInviteUrl: string | null;
+  effectiveNotificationEmail: string | null;
   updatedAt: string | null;
 }
 
 const DEFAULT_WELCOME_TEMPLATE =
   "أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.";
+
+function resolveFallbackNotificationEmail(): string | null {
+  const candidates = [
+    process.env.NOTIFY_EMAIL?.trim(),
+    process.env.ADMIN_EMAIL?.trim(),
+    process.env.SMTP_USER?.trim(),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && candidate.includes("@")) {
+      return candidate.toLowerCase();
+    }
+  }
+  return null;
+}
 
 function isValidHttpUrl(value: string): boolean {
   try {
@@ -24,6 +41,7 @@ function isValidHttpUrl(value: string): boolean {
 
 export async function getCommunitySettings(): Promise<CommunitySettings> {
   const envInvite = resolveCommunityInvite();
+  const fallbackNotifyEmail = resolveFallbackNotificationEmail();
 
   try {
     const result = await getPool().query<{
@@ -31,9 +49,18 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
       community_platform: "whatsapp" | "discord";
       community_invite_url: string;
       welcome_message_template: string;
+      email_notifications_enabled: boolean;
+      notification_email: string;
       updated_at: string;
     }>(
-      `SELECT registration_open, community_platform, community_invite_url, welcome_message_template, updated_at
+      `SELECT
+         registration_open,
+         community_platform,
+         community_invite_url,
+         welcome_message_template,
+         email_notifications_enabled,
+         notification_email,
+         updated_at
        FROM community_settings
        WHERE id = 1
        LIMIT 1`,
@@ -46,7 +73,10 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
         communityPlatform: envInvite.platform,
         communityInviteUrl: envInvite.inviteUrl ?? "",
         welcomeMessageTemplate: DEFAULT_WELCOME_TEMPLATE,
+        emailNotificationsEnabled: true,
+        notificationEmail: "",
         effectiveInviteUrl: envInvite.inviteUrl,
+        effectiveNotificationEmail: fallbackNotifyEmail,
         updatedAt: null,
       };
     }
@@ -54,6 +84,7 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
     const dbInvite = row.community_invite_url?.trim() ?? "";
     const effectiveInviteUrl =
       dbInvite && isValidHttpUrl(dbInvite) ? dbInvite : envInvite.inviteUrl;
+    const dbNotifyEmail = row.notification_email?.trim().toLowerCase() ?? "";
 
     return {
       registrationOpen: row.registration_open,
@@ -61,7 +92,10 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
       communityInviteUrl: dbInvite,
       welcomeMessageTemplate:
         row.welcome_message_template || DEFAULT_WELCOME_TEMPLATE,
+      emailNotificationsEnabled: row.email_notifications_enabled ?? true,
+      notificationEmail: dbNotifyEmail,
       effectiveInviteUrl,
+      effectiveNotificationEmail: dbNotifyEmail || fallbackNotifyEmail,
       updatedAt: row.updated_at,
     };
   } catch {
@@ -70,7 +104,10 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
       communityPlatform: envInvite.platform,
       communityInviteUrl: envInvite.inviteUrl ?? "",
       welcomeMessageTemplate: DEFAULT_WELCOME_TEMPLATE,
+      emailNotificationsEnabled: true,
+      notificationEmail: "",
       effectiveInviteUrl: envInvite.inviteUrl,
+      effectiveNotificationEmail: fallbackNotifyEmail,
       updatedAt: null,
     };
   }
@@ -81,21 +118,36 @@ export async function updateCommunitySettings(input: {
   communityPlatform: "whatsapp" | "discord";
   communityInviteUrl: string;
   welcomeMessageTemplate: string;
+  emailNotificationsEnabled: boolean;
+  notificationEmail: string;
 }): Promise<CommunitySettings> {
   await getPool().query(
-    `INSERT INTO community_settings (id, registration_open, community_platform, community_invite_url, welcome_message_template, updated_at)
-     VALUES (1, $1, $2, $3, $4, NOW())
+    `INSERT INTO community_settings (
+       id,
+       registration_open,
+       community_platform,
+       community_invite_url,
+       welcome_message_template,
+       email_notifications_enabled,
+       notification_email,
+       updated_at
+     )
+     VALUES (1, $1, $2, $3, $4, $5, $6, NOW())
      ON CONFLICT (id) DO UPDATE SET
        registration_open = EXCLUDED.registration_open,
        community_platform = EXCLUDED.community_platform,
        community_invite_url = EXCLUDED.community_invite_url,
        welcome_message_template = EXCLUDED.welcome_message_template,
+       email_notifications_enabled = EXCLUDED.email_notifications_enabled,
+       notification_email = EXCLUDED.notification_email,
        updated_at = NOW()`,
     [
       input.registrationOpen,
       input.communityPlatform,
       input.communityInviteUrl.trim(),
       input.welcomeMessageTemplate.trim() || DEFAULT_WELCOME_TEMPLATE,
+      input.emailNotificationsEnabled,
+      input.notificationEmail.trim().toLowerCase(),
     ],
   );
 

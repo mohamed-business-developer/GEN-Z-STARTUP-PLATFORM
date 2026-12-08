@@ -56,7 +56,10 @@ export interface CommunitySettings {
   communityPlatform: CommunityPlatform;
   communityInviteUrl: string;
   welcomeMessageTemplate: string;
+  emailNotificationsEnabled: boolean;
+  notificationEmail: string;
   effectiveInviteUrl: string | null;
+  effectiveNotificationEmail: string | null;
   updatedAt: string | null;
 }
 
