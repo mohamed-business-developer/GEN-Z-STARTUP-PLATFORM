@@ -1,0 +1,81 @@
+import cors from "cors";
+import express, { type NextFunction, type Request, type Response } from "express";
+import helmet from "helmet";
+import { ConfigurationError, getAllowedOrigins } from "./config/env.js";
+import { getPool } from "./db/pool.js";
+import { adminRouter } from "./routes/admin.js";
+import { authRouter } from "./routes/auth.js";
+import { publicRouter } from "./routes/public.js";
+
+export function createApp() {
+  const app = express();
+  const allowedOrigins = getAllowedOrigins();
+
+  app.use(helmet());
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error("Origin not allowed by CORS"));
+      },
+      credentials: true,
+    }),
+  );
+  app.use(express.json({ limit: "100kb" }));
+
+  app.get("/health", async (req, res) => {
+    const checkDb = req.query.db === "1";
+    if (!checkDb) {
+      res.json({ ok: true, service: "gen-z-startup-backend" });
+      return;
+    }
+
+    try {
+      await getPool().query("SELECT 1");
+      res.json({ ok: true, service: "gen-z-startup-backend", db: "connected" });
+    } catch (error) {
+      console.error("Database health check failed:", error);
+      res.status(503).json({
+        ok: false,
+        service: "gen-z-startup-backend",
+        db: "unavailable",
+      });
+    }
+  });
+
+  app.use("/api/public", publicRouter);
+  app.use("/api/auth", authRouter);
+  app.use("/api/admin", adminRouter);
+
+  app.use((_req, res) => {
+    res.status(404).json({ ok: false, message: "المسار غير موجود." });
+  });
+
+  app.use(
+    (err: Error, _req: Request, res: Response, _next: NextFunction): void => {
+      if (err instanceof ConfigurationError) {
+        res.status(503).json({
+          ok: false,
+          message:
+            "قاعدة البيانات غير مضبوطة بعد: أضف DATABASE_URL في ملف backend/.env ثم أعد التشغيل.",
+        });
+        return;
+      }
+
+      console.error("Unhandled backend error:", err.message);
+      if (err.message === "Origin not allowed by CORS") {
+        res.status(403).json({ ok: false, message: "غير مسموح بهذا النطاق." });
+        return;
+      }
+      res.status(500).json({
+        ok: false,
+        message: "حدث خطأ غير متوقع في السيرفر.",
+      });
+    },
+  );
+
+  return app;
+}

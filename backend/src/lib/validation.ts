@@ -1,0 +1,148 @@
+import { z } from "zod";
+
+export const PROJECT_STAGES = ["idea", "mvp", "live"] as const;
+export const MEMBER_STATUSES = ["new", "approved", "rejected"] as const;
+export const COMMUNITY_PLATFORMS = ["whatsapp", "discord"] as const;
+export const MEMBER_SORTS = ["newest", "oldest", "name"] as const;
+
+export type ProjectStage = (typeof PROJECT_STAGES)[number];
+export type MemberStatus = (typeof MEMBER_STATUSES)[number];
+export type MemberSort = (typeof MEMBER_SORTS)[number];
+
+export const MAX_BRIEF_LENGTH = 240;
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_PATTERN = /^\+?[0-9]{8,15}$/;
+
+export function normalizeArabicDigits(value: string): string {
+  return value
+    .replace(/[\u0660-\u0669]/g, (char) =>
+      String(char.charCodeAt(0) - 0x0660),
+    )
+    .replace(/[\u06f0-\u06f9]/g, (char) =>
+      String(char.charCodeAt(0) - 0x06f0),
+    );
+}
+
+export function normalizeWhatsapp(rawValue: string): string {
+  const ascii = normalizeArabicDigits(rawValue).trim();
+  const hasPlus = ascii.startsWith("+");
+  const digitsOnly = ascii.replace(/\D/g, "");
+  return hasPlus ? `+${digitsOnly}` : digitsOnly;
+}
+
+export const registerSchema = z.object({
+  fullName: z
+    .string({ required_error: "من فضلك اكتب اسمك بالكامل." })
+    .transform((v) => v.trim().replace(/\s+/g, " "))
+    .refine((v) => v.length >= 2, "من فضلك اكتب اسمك بالكامل (حرفين على الأقل).")
+    .refine((v) => v.length <= 80, "الاسم طويل جداً (الحد الأقصى 80 حرفاً)."),
+  email: z
+    .string({ required_error: "البريد الإلكتروني مطلوب." })
+    .transform((v) => v.trim().toLowerCase())
+    .refine(
+      (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
+      "اكتب بريد إلكتروني صحيح مثل name@example.com.",
+    ),
+  whatsapp: z
+    .string({ required_error: "رقم الواتساب مطلوب." })
+    .transform((v) => normalizeWhatsapp(v))
+    .refine(
+      (v) => PHONE_PATTERN.test(v),
+      "اكتب رقم واتساب صحيح مكون من 8 إلى 15 رقماً (مثال: +201012345678).",
+    ),
+  stage: z.enum(PROJECT_STAGES, {
+    errorMap: () => ({ message: "اختر مرحلة مشروعك الحالية." }),
+  }),
+  projectBrief: z
+    .string()
+    .optional()
+    .default("")
+    .transform((v) => v.trim().replace(/\r\n/g, "\n"))
+    .refine(
+      (v) => v.length <= MAX_BRIEF_LENGTH,
+      `النبذة طويلة جداً (الحد الأقصى ${MAX_BRIEF_LENGTH} حرفاً).`,
+    ),
+});
+
+export const loginSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .refine((v) => EMAIL_PATTERN.test(v), "البريد الإلكتروني غير صحيح."),
+  password: z
+    .string()
+    .min(6, "كلمة المرور يجب أن تكون 6 أحرف على الأقل."),
+});
+
+export const memberQuerySchema = z.object({
+  search: z.string().optional().default("").transform((v) => v.trim()),
+  stage: z
+    .enum(["all", ...PROJECT_STAGES])
+    .optional()
+    .default("all"),
+  status: z
+    .enum(["all", ...MEMBER_STATUSES])
+    .optional()
+    .default("all"),
+  sort: z.enum(MEMBER_SORTS).optional().default("newest"),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+});
+
+export const updateStatusSchema = z.object({
+  status: z.enum(MEMBER_STATUSES, {
+    errorMap: () => ({ message: "حالة العضو غير صالحة." }),
+  }),
+});
+
+export const updateMemberSchema = z
+  .object({
+    status: z.enum(MEMBER_STATUSES).optional(),
+    adminNotes: z
+      .string()
+      .max(1000, "ملاحظات الإدارة يجب ألا تتجاوز 1000 حرف.")
+      .transform((v) => v.trim())
+      .optional(),
+  })
+  .refine(
+    (data) => data.status !== undefined || data.adminNotes !== undefined,
+    { message: "لا توجد بيانات للتحديث." },
+  );
+
+export const bulkStatusSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(100),
+  status: z.enum(MEMBER_STATUSES),
+});
+
+export const bulkIdsSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(100),
+});
+
+export const updateSettingsSchema = z.object({
+  registrationOpen: z.boolean(),
+  communityPlatform: z.enum(COMMUNITY_PLATFORMS),
+  communityInviteUrl: z
+    .string()
+    .trim()
+    .refine(
+      (v) => {
+        if (!v) return true;
+        try {
+          const parsed = new URL(v);
+          return parsed.protocol === "https:" || parsed.protocol === "http:";
+        } catch {
+          return false;
+        }
+      },
+      { message: "رابط الدعوة يجب أن يبدأ بـ https:// أو http://." },
+    ),
+  welcomeMessageTemplate: z
+    .string()
+    .trim()
+    .min(5, "اكتب رسالة ترحيب واضحة.")
+    .max(500, "رسالة الترحيب يجب ألا تتجاوز 500 حرف."),
+});
+
+export const uuidParamSchema = z.string().uuid("معرّف العضو غير صالح.");
