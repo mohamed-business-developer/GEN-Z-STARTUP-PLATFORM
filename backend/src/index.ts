@@ -14,13 +14,13 @@ if (!process.env.VERCEL) {
     }
   });
 
-  async function shutdown(signal: string) {
+  const shutdown = async (signal: string) => {
     console.log(`Received ${signal}, shutting down gracefully...`);
     server.close(async () => {
       await closePool();
       process.exit(0);
     });
-  }
+  };
 
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));

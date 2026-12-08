@@ -1,18 +1,23 @@
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
-import helmet from "helmet";
+import * as helmetNamespace from "helmet";
 import { ConfigurationError, getAllowedOrigins } from "./config/env.js";
 import { getPool } from "./db/pool.js";
 import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
 import { publicRouter } from "./routes/public.js";
 
+const helmetMiddlewareFactory =
+  typeof helmetNamespace.default === "function"
+    ? helmetNamespace.default
+    : (helmetNamespace as unknown as typeof helmetNamespace.default);
+
 export function createApp() {
   const app = express();
   const allowedOrigins = getAllowedOrigins();
 
   app.set("trust proxy", 1);
-  app.use(helmet());
+  app.use(helmetMiddlewareFactory());
   app.use(
     cors({
       origin(origin, callback) {
