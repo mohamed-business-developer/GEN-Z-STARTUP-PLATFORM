@@ -2,10 +2,23 @@ import { Router } from "express";
 import { getPool } from "../db/pool.js";
 import { getCommunitySettings } from "../db/settings.js";
 import { registerSchema } from "../lib/validation.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
 
 export const publicRouter = Router();
 
-publicRouter.get("/stats", async (_req, res, next) => {
+const statsRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 60,
+  message: "طلبات كثيرة متتالية. حاول بعد قليل.",
+});
+
+const registerRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  message: "وصلت للحد الأقصى لمحاولات التسجيل. انتظر قليلاً وحاول مرة أخرى.",
+});
+
+publicRouter.get("/stats", statsRateLimiter, async (_req, res, next) => {
   try {
     const [result, settings] = await Promise.all([
       getPool().query<{
@@ -46,7 +59,7 @@ publicRouter.get("/stats", async (_req, res, next) => {
   }
 });
 
-publicRouter.post("/register", async (req, res, next) => {
+publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
   try {
     const settings = await getCommunitySettings();
     if (!settings.registrationOpen) {

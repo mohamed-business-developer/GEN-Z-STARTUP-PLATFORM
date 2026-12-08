@@ -8,13 +8,58 @@ function getBackendApiUrl(): string {
   );
 }
 
+function isCrossSiteRequest(request: NextRequest): boolean {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") {
+    return true;
+  }
+
+  const expectedHost = (
+    request.headers.get("x-forwarded-host") ||
+    request.headers.get("host") ||
+    ""
+  )
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  const origin = request.headers.get("origin");
+  if (!expectedHost || !origin) {
+    return false;
+  }
+
+  try {
+    return new URL(origin).host.toLowerCase() !== expectedHost;
+  } catch {
+    return true;
+  }
+}
+
 export async function POST(request: NextRequest) {
+  if (isCrossSiteRequest(request)) {
+    return Response.json(
+      { ok: false, message: "طلب غير مصرح به من مصدر خارجي." },
+      { status: 403 },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
   } catch {
     return Response.json(
       { ok: false, message: "صيغة الطلب غير صالحة." },
+      { status: 400 },
+    );
+  }
+
+  if (
+    body &&
+    typeof body === "object" &&
+    typeof (body as { companyWebsite?: unknown }).companyWebsite === "string" &&
+    (body as { companyWebsite: string }).companyWebsite.trim().length > 0
+  ) {
+    return Response.json(
+      { ok: false, message: "تعذر إتمام الطلب." },
       { status: 400 },
     );
   }

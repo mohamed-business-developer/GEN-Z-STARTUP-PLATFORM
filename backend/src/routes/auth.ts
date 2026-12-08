@@ -7,10 +7,23 @@ import {
   requireAdmin,
   signAdminToken,
 } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
 
 export const authRouter = Router();
 
-authRouter.post("/login", async (req, res, next) => {
+const loginRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  keySelector: (req) => {
+    const body = req.body as { email?: unknown } | undefined;
+    return typeof body?.email === "string"
+      ? body.email.trim().toLowerCase()
+      : "";
+  },
+  message: "محاولات دخول كثيرة. انتظر 15 دقيقة وحاول مرة أخرى.",
+});
+
+authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
   try {
     const parsed = loginSchema.safeParse(req.body ?? {});
     if (!parsed.success) {

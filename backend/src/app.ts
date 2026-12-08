@@ -24,6 +24,7 @@ export function createApp() {
   const app = express();
   const allowedOrigins = getAllowedOrigins();
 
+  app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.use(createHelmetMiddleware());
   app.use(
@@ -36,9 +37,12 @@ export function createApp() {
         callback(new Error("Origin not allowed by CORS"));
       },
       credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+      maxAge: 86_400,
     }),
   );
-  app.use(express.json({ limit: "100kb" }));
+  app.use(express.json({ limit: "64kb" }));
 
   app.get("/", (_req, res) => {
     res.json({
@@ -84,6 +88,16 @@ export function createApp() {
           message:
             "قاعدة البيانات غير مضبوطة بعد: أضف DATABASE_URL في ملف backend/.env ثم أعد التشغيل.",
         });
+        return;
+      }
+
+      const httpError = err as Error & { status?: number; type?: string };
+      if (err instanceof SyntaxError && httpError.status === 400) {
+        res.status(400).json({ ok: false, message: "صيغة الطلب غير صالحة." });
+        return;
+      }
+      if (httpError.type === "entity.too.large" || httpError.status === 413) {
+        res.status(413).json({ ok: false, message: "حجم البيانات المرسلة كبير جداً." });
         return;
       }
 

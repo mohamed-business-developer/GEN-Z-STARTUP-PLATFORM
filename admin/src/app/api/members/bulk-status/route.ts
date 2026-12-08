@@ -12,8 +12,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  return proxyAdminRequest("/api/admin/members/bulk-status", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+  return proxyAdminRequest(
+    "/api/admin/members/bulk-status",
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+    request,
+  );
 }

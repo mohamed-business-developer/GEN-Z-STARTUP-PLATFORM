@@ -16,8 +16,12 @@ export async function PUT(request: NextRequest) {
     );
   }
 
-  return proxyAdminRequest("/api/admin/settings", {
-    method: "PUT",
-    body: JSON.stringify(body),
-  });
+  return proxyAdminRequest(
+    "/api/admin/settings",
+    {
+      method: "PUT",
+      body: JSON.stringify(body),
+    },
+    request,
+  );
 }

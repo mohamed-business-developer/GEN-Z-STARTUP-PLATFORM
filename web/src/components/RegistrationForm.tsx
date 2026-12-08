@@ -44,6 +44,16 @@ const INITIAL_FORM_STATE: FormState = {
 
 const REDIRECT_DELAY_SECONDS = 4;
 
+function isSafeHttpUrl(value: string | null | undefined): value is string {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 export function RegistrationForm() {
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
   const [errors, setErrors] = useState<RegistrationErrors>({});
@@ -73,12 +83,13 @@ export function RegistrationForm() {
   }
 
   useEffect(() => {
-    if (!success?.inviteUrl || !autoRedirectEnabled) {
+    if (!isSafeHttpUrl(success?.inviteUrl) || !autoRedirectEnabled) {
       return;
     }
 
+    const safeInviteUrl = success.inviteUrl;
     if (countdown <= 0) {
-      window.location.assign(success.inviteUrl);
+      window.location.assign(safeInviteUrl);
       return;
     }
 
@@ -113,6 +124,7 @@ export function RegistrationForm() {
 
     // Read current DOM form values too so browser autofill works even if React onChange did not fire.
     const domData = new FormData(event.currentTarget);
+    const companyWebsite = String(domData.get("companyWebsite") ?? "");
     const payload: FormState = {
       fullName: String(domData.get("fullName") ?? form.fullName),
       email: String(domData.get("email") ?? form.email),
@@ -141,7 +153,7 @@ export function RegistrationForm() {
       const response = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, companyWebsite }),
       });
 
       const data = (await response.json()) as {
@@ -165,11 +177,15 @@ export function RegistrationForm() {
         return;
       }
 
+      const safeInviteUrl = isSafeHttpUrl(data.inviteUrl)
+        ? data.inviteUrl
+        : null;
+
       setSuccess({
         memberName: data.memberName ?? validation.data.fullName,
         platform: data.platform === "discord" ? "discord" : "whatsapp",
-        inviteUrl: data.inviteUrl ?? null,
-        inviteConfigured: Boolean(data.inviteConfigured),
+        inviteUrl: safeInviteUrl,
+        inviteConfigured: Boolean(data.inviteConfigured && safeInviteUrl),
       });
       setCountdown(REDIRECT_DELAY_SECONDS);
       setAutoRedirectEnabled(true);
@@ -319,6 +335,20 @@ export function RegistrationForm() {
                 </div>
 
                 <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none fixed -top-[9999px] left-0 h-0 w-0 overflow-hidden opacity-0"
+                  >
+                    <label htmlFor="companyWebsite">الموقع الإلكتروني</label>
+                    <input
+                      id="companyWebsite"
+                      name="companyWebsite"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      suppressHydrationWarning
+                    />
+                  </div>
                   <div>
                     <label
                       htmlFor="fullName"

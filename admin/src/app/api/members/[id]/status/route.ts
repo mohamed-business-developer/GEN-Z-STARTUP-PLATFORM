@@ -1,11 +1,18 @@
 import type { NextRequest } from "next/server";
-import { proxyAdminRequest } from "@/lib/auth";
+import { isValidUuid, proxyAdminRequest } from "@/lib/auth";
 
 export async function PATCH(
   request: NextRequest,
   context: RouteContext<"/api/members/[id]/status">,
 ) {
   const { id } = await context.params;
+  if (!isValidUuid(id)) {
+    return Response.json(
+      { ok: false, message: "معرّف العضو غير صالح." },
+      { status: 400 },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -16,8 +23,12 @@ export async function PATCH(
     );
   }
 
-  return proxyAdminRequest(`/api/admin/members/${encodeURIComponent(id)}/status`, {
-    method: "PATCH",
-    body: JSON.stringify(body),
-  });
+  return proxyAdminRequest(
+    `/api/admin/members/${encodeURIComponent(id)}/status`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    },
+    request,
+  );
 }

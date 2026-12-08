@@ -31,15 +31,19 @@ export function normalizeWhatsapp(rawValue: string): string {
   return hasPlus ? `+${digitsOnly}` : digitsOnly;
 }
 
+function stripControlChars(value: string): string {
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+}
+
 export const registerSchema = z.object({
   fullName: z
     .string({ required_error: "من فضلك اكتب اسمك بالكامل." })
-    .transform((v) => v.trim().replace(/\s+/g, " "))
+    .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
     .refine((v) => v.length >= 2, "من فضلك اكتب اسمك بالكامل (حرفين على الأقل).")
     .refine((v) => v.length <= 80, "الاسم طويل جداً (الحد الأقصى 80 حرفاً)."),
   email: z
     .string({ required_error: "البريد الإلكتروني مطلوب." })
-    .transform((v) => v.trim().toLowerCase())
+    .transform((v) => stripControlChars(v).trim().toLowerCase())
     .refine(
       (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
       "اكتب بريد إلكتروني صحيح مثل name@example.com.",
@@ -58,7 +62,7 @@ export const registerSchema = z.object({
     .string()
     .optional()
     .default("")
-    .transform((v) => v.trim().replace(/\r\n/g, "\n"))
+    .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n"))
     .refine(
       (v) => v.length <= MAX_BRIEF_LENGTH,
       `النبذة طويلة جداً (الحد الأقصى ${MAX_BRIEF_LENGTH} حرفاً).`,
@@ -77,7 +81,12 @@ export const loginSchema = z.object({
 });
 
 export const memberQuerySchema = z.object({
-  search: z.string().optional().default("").transform((v) => v.trim()),
+  search: z
+    .string()
+    .max(120)
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim()),
   stage: z
     .enum(["all", ...PROJECT_STAGES])
     .optional()
@@ -103,7 +112,7 @@ export const updateMemberSchema = z
     adminNotes: z
       .string()
       .max(1000, "ملاحظات الإدارة يجب ألا تتجاوز 1000 حرف.")
-      .transform((v) => v.trim())
+      .transform((v) => stripControlChars(v).trim())
       .optional(),
   })
   .refine(
@@ -140,9 +149,12 @@ export const updateSettingsSchema = z.object({
     ),
   welcomeMessageTemplate: z
     .string()
-    .trim()
-    .min(5, "اكتب رسالة ترحيب واضحة.")
-    .max(500, "رسالة الترحيب يجب ألا تتجاوز 500 حرف."),
+    .transform((v) => stripControlChars(v).trim())
+    .refine((v) => v.length >= 5, "اكتب رسالة ترحيب واضحة.")
+    .refine(
+      (v) => v.length <= 500,
+      "رسالة الترحيب يجب ألا تتجاوز 500 حرف.",
+    ),
 });
 
 export const uuidParamSchema = z.string().uuid("معرّف العضو غير صالح.");

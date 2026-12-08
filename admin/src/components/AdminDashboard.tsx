@@ -74,8 +74,11 @@ function formatArabicDate(iso: string): string {
 }
 
 function escapeCsvCell(value: string): string {
-  const safe = value.replace(/"/g, '""');
-  return `"${safe}"`;
+  const normalized = value.replace(/\r?\n/g, " ");
+  const formulaSafe = /^[\s]*[=+\-@\t\r]/.test(normalized)
+    ? `'${normalized}`
+    : normalized;
+  return `"${formulaSafe.replace(/"/g, '""')}"`;
 }
 
 function downloadMembersCsv(members: CommunityMember[]) {

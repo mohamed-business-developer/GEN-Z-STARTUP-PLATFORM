@@ -5,6 +5,76 @@ import {
   callBackend,
 } from "@/lib/backend";
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+/** Rejects cross-site mutating requests using Origin, Referer, and Sec-Fetch-Site headers. */
+export function verifySameOrigin(request: Request): Response | null {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") {
+    return Response.json(
+      { ok: false, message: "طلب غير مصرح به من مصدر خارجي." },
+      { status: 403 },
+    );
+  }
+
+  const expectedHost = (
+    request.headers.get("x-forwarded-host") ||
+    request.headers.get("host") ||
+    ""
+  )
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+
+  if (!expectedHost) {
+    return null;
+  }
+
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      if (originHost !== expectedHost) {
+        return Response.json(
+          { ok: false, message: "طلب غير مصرح به من مصدر خارجي." },
+          { status: 403 },
+        );
+      }
+    } catch {
+      return Response.json(
+        { ok: false, message: "مصدر الطلب غير صالح." },
+        { status: 403 },
+      );
+    }
+    return null;
+  }
+
+  const referer = request.headers.get("referer");
+  if (referer) {
+    try {
+      const refererHost = new URL(referer).host.toLowerCase();
+      if (refererHost !== expectedHost) {
+        return Response.json(
+          { ok: false, message: "طلب غير مصرح به من مصدر خارجي." },
+          { status: 403 },
+        );
+      }
+    } catch {
+      return Response.json(
+        { ok: false, message: "مرجع الطلب غير صالح." },
+        { status: 403 },
+      );
+    }
+  }
+
+  return null;
+}
+
 export async function getAdminToken(): Promise<string | null> {
   const cookieStore = await cookies();
   return cookieStore.get(ADMIN_SESSION_COOKIE)?.value ?? null;
@@ -49,7 +119,15 @@ export async function getAuthenticatedAdmin(): Promise<AdminUser | null> {
 export async function proxyAdminRequest(
   path: string,
   init: RequestInit = {},
+  request?: Request,
 ): Promise<Response> {
+  if (request) {
+    const originError = verifySameOrigin(request);
+    if (originError) {
+      return originError;
+    }
+  }
+
   const token = await getAdminToken();
   if (!token) {
     return Response.json(

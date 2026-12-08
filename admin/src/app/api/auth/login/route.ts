@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
+import { verifySameOrigin } from "@/lib/auth";
 import {
   ADMIN_SESSION_COOKIE,
   type AdminUser,
@@ -7,6 +8,11 @@ import {
 } from "@/lib/backend";
 
 export async function POST(request: NextRequest) {
+  const originError = verifySameOrigin(request);
+  if (originError) {
+    return originError;
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -44,7 +50,7 @@ export async function POST(request: NextRequest) {
     const cookieStore = await cookies();
     cookieStore.set(ADMIN_SESSION_COOKIE, data.token, {
       httpOnly: true,
-      sameSite: "lax",
+      sameSite: "strict",
       secure: request.nextUrl.protocol === "https:",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
