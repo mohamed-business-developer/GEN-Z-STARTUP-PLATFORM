@@ -52,12 +52,34 @@ function formatCairoTimestamp(iso?: string): string {
   }
 }
 
-function buildNotificationEmail(payload: NewMemberEmailPayload): {
+const STAGE_BADGE_STYLES: Record<
+  NewMemberEmailPayload["stage"],
+  { bg: string; border: string; color: string }
+> = {
+  idea: {
+    bg: "#1E293B",
+    border: "#475569",
+    color: "#E2E8F0",
+  },
+  mvp: {
+    bg: "#172554",
+    border: "#3B82F6",
+    color: "#93C5FD",
+  },
+  live: {
+    bg: "#052E16",
+    border: "#10B981",
+    color: "#6EE7B7",
+  },
+};
+
+export function buildNotificationEmail(payload: NewMemberEmailPayload): {
   subject: string;
   text: string;
   html: string;
 } {
   const stageLabel = STAGE_LABELS[payload.stage];
+  const stageStyle = STAGE_BADGE_STYLES[payload.stage];
   const briefText = payload.projectBrief.trim() || "لم يضف نبذة بعد.";
   const whatsappDigits = payload.whatsapp.replace(/\D/g, "");
   const whatsappUrl = whatsappDigits ? `https://wa.me/${whatsappDigits}` : null;
@@ -65,6 +87,7 @@ function buildNotificationEmail(payload: NewMemberEmailPayload): {
   const timestamp = formatCairoTimestamp(payload.createdAt);
 
   const subject = `طلب انضمام جديد: ${payload.fullName} (${stageLabel})`;
+  const preheader = `${payload.fullName} — ${stageLabel} · واتساب: ${payload.whatsapp}`;
 
   const text = [
     "طلب انضمام جديد لمجتمع Gen Z Startup",
@@ -82,55 +105,212 @@ function buildNotificationEmail(payload: NewMemberEmailPayload): {
     .join("\n");
 
   const html = `<!doctype html>
-<html lang="ar" dir="rtl">
-  <body style="margin:0;padding:24px;background-color:#000B27;font-family:Tahoma,Arial,sans-serif;color:#F8FAFC;direction:rtl;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background-color:#04143D;border:1px solid rgba(255,255,255,0.12);border-radius:16px;overflow:hidden;">
+<html lang="ar" dir="rtl" xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="supported-color-schemes" content="dark light" />
+    <title>${escapeHtml(subject)}</title>
+    <style>
+      body, table, td, a {
+        -webkit-text-size-adjust: 100%;
+        -ms-text-size-adjust: 100%;
+      }
+      table, td {
+        mso-table-lspace: 0pt;
+        mso-table-rspace: 0pt;
+      }
+      @media only screen and (max-width: 600px) {
+        .outer-pad {
+          padding: 12px 10px !important;
+        }
+        .email-card {
+          border-radius: 14px !important;
+        }
+        .section-pad {
+          padding: 20px 16px !important;
+        }
+        .header-title {
+          font-size: 19px !important;
+        }
+        .stack-col {
+          display: block !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          padding-left: 0 !important;
+          padding-right: 0 !important;
+          padding-bottom: 10px !important;
+          box-sizing: border-box !important;
+        }
+        .stack-col-last {
+          padding-bottom: 0 !important;
+        }
+        .cta-btn-wrap {
+          display: block !important;
+          width: 100% !important;
+          box-sizing: border-box !important;
+          padding-left: 0 !important;
+          padding-bottom: 10px !important;
+        }
+        .cta-btn {
+          display: block !important;
+          width: 100% !important;
+          box-sizing: border-box !important;
+          text-align: center !important;
+        }
+      }
+    </style>
+  </head>
+  <body style="margin:0;padding:0;background-color:#000B27;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Tahoma,Arial,sans-serif;color:#F8FAFC;direction:rtl;">
+    <!-- Inbox preheader preview text -->
+    <div style="display:none;font-size:1px;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;mso-hide:all;">
+      ${escapeHtml(preheader)}
+    </div>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#000B27;width:100%;">
       <tr>
-        <td style="padding:24px 28px;border-bottom:1px solid rgba(255,255,255,0.1);background:linear-gradient(135deg,#04143D,#020D2B);">
-          <div style="font-size:12px;font-weight:700;color:#FDC903;letter-spacing:0.5px;">GEN Z STARTUP</div>
-          <h1 style="margin:8px 0 0;font-size:20px;line-height:1.4;color:#FFFFFF;">طلب انضمام جديد للمجتمع</h1>
-          <p style="margin:6px 0 0;font-size:13px;color:#94A3B8;">تم تسجيل عضو جديد بتاريخ ${escapeHtml(timestamp)}</p>
-        </td>
-      </tr>
-      <tr>
-        <td style="padding:24px 28px;">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+        <td align="center" class="outer-pad" style="padding:28px 16px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="email-card" style="max-width:600px;width:100%;margin:0 auto;background-color:#04143D;border:1px solid #1E2E5C;border-radius:20px;overflow:hidden;">
+            <!-- Top Brand Gold Accent Bar -->
             <tr>
-              <td style="padding:10px 0;font-size:13px;color:#94A3B8;width:130px;vertical-align:top;">الاسم الكامل</td>
-              <td style="padding:10px 0;font-size:14px;font-weight:700;color:#FFFFFF;">${escapeHtml(payload.fullName)}</td>
+              <td style="height:4px;background-color:#FDC903;font-size:0;line-height:0;">&nbsp;</td>
             </tr>
+
+            <!-- Header -->
             <tr>
-              <td style="padding:10px 0;font-size:13px;color:#94A3B8;border-top:1px solid rgba(255,255,255,0.08);vertical-align:top;">البريد الإلكتروني</td>
-              <td style="padding:10px 0;font-size:14px;color:#E2E8F0;border-top:1px solid rgba(255,255,255,0.08);" dir="ltr">
-                <a href="mailto:${escapeHtml(payload.email)}" style="color:#FDC903;text-decoration:none;">${escapeHtml(payload.email)}</a>
+              <td class="section-pad" style="padding:24px 28px 20px;background-color:#020D2B;border-bottom:1px solid #162652;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td align="right" style="vertical-align:middle;">
+                      <span dir="ltr" style="display:inline-block;font-family:Arial,Helvetica,sans-serif;font-size:18px;font-weight:800;letter-spacing:-0.3px;color:#FFFFFF;">
+                        Gen <span style="color:#FDC903;">Z</span> <span style="font-size:12px;font-weight:700;color:#CBD5E1;letter-spacing:0.6px;text-transform:uppercase;">Startup</span>
+                      </span>
+                    </td>
+                    <td align="left" style="vertical-align:middle;">
+                      <span style="display:inline-block;padding:5px 11px;border-radius:999px;background-color:#1A2444;border:1px solid #4A3E10;color:#FDC903;font-size:11px;font-weight:700;">
+                        عضو جديد
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+
+                <h1 class="header-title" style="margin:16px 0 6px;font-size:22px;line-height:1.4;font-weight:800;color:#FFFFFF;">
+                  طلب انضمام جديد للمجتمع
+                </h1>
+                <p style="margin:0;font-size:13px;line-height:1.6;color:#94A3B8;">
+                  تم استلام الطلب بتاريخ ${escapeHtml(timestamp)}
+                </p>
               </td>
             </tr>
+
+            <!-- Applicant Summary Card -->
             <tr>
-              <td style="padding:10px 0;font-size:13px;color:#94A3B8;border-top:1px solid rgba(255,255,255,0.08);vertical-align:top;">رقم الواتساب</td>
-              <td style="padding:10px 0;font-size:14px;color:#FFFFFF;border-top:1px solid rgba(255,255,255,0.08);" dir="ltr">${escapeHtml(payload.whatsapp)}</td>
+              <td class="section-pad" style="padding:24px 28px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#020D2B;border:1px solid #162652;border-radius:14px;">
+                  <tr>
+                    <td style="padding:18px 20px;">
+                      <div style="font-size:11px;color:#94A3B8;margin-bottom:4px;">اسم المتقدم</div>
+                      <div style="font-size:19px;font-weight:800;color:#FFFFFF;line-height:1.4;word-break:break-word;">
+                        ${escapeHtml(payload.fullName)}
+                      </div>
+                      <div style="margin-top:10px;">
+                        <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:${stageStyle.bg};border:1px solid ${stageStyle.border};color:${stageStyle.color};font-size:12px;font-weight:700;">
+                          ${escapeHtml(stageLabel)}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Two-column Contact Cards (Stack on Mobile) -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:14px;">
+                  <tr>
+                    <td class="stack-col" width="50%" style="width:50%;padding-left:6px;vertical-align:top;">
+                      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#020D2B;border:1px solid #162652;border-radius:14px;">
+                        <tr>
+                          <td style="padding:14px 16px;">
+                            <div style="font-size:11px;color:#94A3B8;margin-bottom:5px;">رقم الواتساب</div>
+                            <div dir="ltr" style="font-size:14px;font-weight:700;color:#FDC903;text-align:left;word-break:break-word;">
+                              ${
+                                whatsappUrl
+                                  ? `<a href="${escapeHtml(whatsappUrl)}" style="color:#FDC903;text-decoration:none;">${escapeHtml(payload.whatsapp)}</a>`
+                                  : escapeHtml(payload.whatsapp)
+                              }
+                            </div>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                    <td class="stack-col stack-col-last" width="50%" style="width:50%;padding-right:6px;vertical-align:top;">
+                      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#020D2B;border:1px solid #162652;border-radius:14px;">
+                        <tr>
+                          <td style="padding:14px 16px;">
+                            <div style="font-size:11px;color:#94A3B8;margin-bottom:5px;">البريد الإلكتروني</div>
+                            <div dir="ltr" style="font-size:13px;font-weight:600;color:#E2E8F0;text-align:left;word-break:break-all;overflow-wrap:anywhere;">
+                              <a href="mailto:${escapeHtml(payload.email)}" style="color:#E2E8F0;text-decoration:none;">${escapeHtml(payload.email)}</a>
+                            </div>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Project Brief Box -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:14px;background-color:#020D2B;border:1px solid #162652;border-right:3px solid #FDC903;border-radius:14px;">
+                  <tr>
+                    <td style="padding:16px 18px;">
+                      <div style="font-size:11px;font-weight:700;color:#FDC903;margin-bottom:6px;">نبذة المشروع</div>
+                      <div style="font-size:14px;line-height:1.75;color:#E2E8F0;word-break:break-word;">
+                        ${escapeHtml(briefText).replaceAll("\n", "<br />")}
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- CTA Buttons (Stack full width on Mobile) -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:22px;">
+                  <tr>
+                    ${
+                      whatsappUrl
+                        ? `<td class="cta-btn-wrap" style="padding-left:10px;vertical-align:top;">
+                      <a href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener noreferrer" class="cta-btn" style="display:inline-block;background-color:#FDC903;color:#000B27;text-decoration:none;font-weight:800;font-size:14px;padding:13px 22px;border-radius:12px;">
+                        تواصل على واتساب
+                      </a>
+                    </td>`
+                        : ""
+                    }
+                    <td class="cta-btn-wrap" style="padding-left:10px;vertical-align:top;">
+                      <a href="mailto:${escapeHtml(payload.email)}" class="cta-btn" style="display:inline-block;background-color:#0B2158;color:#FFFFFF;border:1px solid #263E7A;text-decoration:none;font-weight:700;font-size:14px;padding:12px 18px;border-radius:12px;">
+                        رد بالإيميل
+                      </a>
+                    </td>
+                    ${
+                      adminUrl
+                        ? `<td class="cta-btn-wrap" style="vertical-align:top;">
+                      <a href="${escapeHtml(adminUrl)}" target="_blank" rel="noopener noreferrer" class="cta-btn" style="display:inline-block;background-color:#0B2158;color:#FDC903;border:1px solid #4A3E10;text-decoration:none;font-weight:700;font-size:14px;padding:12px 18px;border-radius:12px;">
+                        فتح لوحة الإدارة
+                      </a>
+                    </td>`
+                        : ""
+                    }
+                  </tr>
+                </table>
+              </td>
             </tr>
+
+            <!-- Footer -->
             <tr>
-              <td style="padding:10px 0;font-size:13px;color:#94A3B8;border-top:1px solid rgba(255,255,255,0.08);vertical-align:top;">مرحلة المشروع</td>
-              <td style="padding:10px 0;font-size:14px;font-weight:700;color:#FDC903;border-top:1px solid rgba(255,255,255,0.08);">${escapeHtml(stageLabel)}</td>
-            </tr>
-            <tr>
-              <td style="padding:10px 0;font-size:13px;color:#94A3B8;border-top:1px solid rgba(255,255,255,0.08);vertical-align:top;">نبذة المشروع</td>
-              <td style="padding:10px 0;font-size:14px;line-height:1.7;color:#E2E8F0;border-top:1px solid rgba(255,255,255,0.08);">${escapeHtml(briefText)}</td>
+              <td class="section-pad" style="padding:16px 28px;background-color:#020D2B;border-top:1px solid #162652;text-align:center;">
+                <p style="margin:0;font-size:11px;line-height:1.6;color:#64748B;">
+                  إشعار تلقائي من بوابة مجتمع <span dir="ltr" style="color:#94A3B8;font-weight:700;">Gen Z Startup</span> — يمكنك إيقاف أو تغيير بريد التنبيهات من إعدادات لوحة الإدارة.
+                </p>
+              </td>
             </tr>
           </table>
-
-          <div style="margin-top:24px;">
-            ${
-              whatsappUrl
-                ? `<a href="${escapeHtml(whatsappUrl)}" style="display:inline-block;background-color:#FDC903;color:#000B27;text-decoration:none;font-weight:700;font-size:14px;padding:12px 20px;border-radius:10px;margin-left:10px;">تواصل على واتساب</a>`
-                : ""
-            }
-            ${
-              adminUrl
-                ? `<a href="${escapeHtml(adminUrl)}" style="display:inline-block;background-color:#0B2158;color:#FFFFFF;border:1px solid rgba(255,255,255,0.18);text-decoration:none;font-weight:700;font-size:14px;padding:12px 20px;border-radius:10px;">فتح لوحة الإدارة</a>`
-                : ""
-            }
-          </div>
         </td>
       </tr>
     </table>
