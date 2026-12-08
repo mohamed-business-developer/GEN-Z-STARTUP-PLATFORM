@@ -3,6 +3,7 @@ import {
   getGovernorateNameAr,
   type GovernorateCode,
 } from "../lib/governorates.js";
+import { normalizeCommunityInviteUrl } from "../lib/whatsappLink.js";
 import { getPool } from "./pool.js";
 
 export interface GovernorateGroup {
@@ -72,7 +73,7 @@ export async function getGovernorateGroupsWithCounts(): Promise<
     return result.rows.map((row) => ({
       code: row.code,
       nameAr: row.name_ar,
-      inviteUrl: row.invite_url ?? "",
+      inviteUrl: normalizeCommunityInviteUrl(row.invite_url ?? ""),
       isActive: row.is_active,
       sortOrder: row.sort_order,
       membersCount: Number(row.members_count ?? 0),
@@ -121,7 +122,7 @@ export async function resolveGovernorateInvite(
       };
     }
 
-    const cleanUrl = row.invite_url?.trim() ?? "";
+    const cleanUrl = normalizeCommunityInviteUrl(row.invite_url ?? "");
     const valid = Boolean(row.is_active && cleanUrl && isValidHttpUrl(cleanUrl));
     return {
       governorateName: row.name_ar || fallbackName,
@@ -148,7 +149,7 @@ export async function updateGovernorateGroups(
   await ensureGovernoratesSeeded();
 
   const codes = updates.map((item) => item.code);
-  const urls = updates.map((item) => item.inviteUrl.trim());
+  const urls = updates.map((item) => normalizeCommunityInviteUrl(item.inviteUrl));
   const actives = updates.map((item) => item.isActive);
 
   await pool.query(

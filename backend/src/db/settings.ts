@@ -1,4 +1,5 @@
 import { resolveCommunityInvite } from "../config/env.js";
+import { normalizeCommunityInviteUrl } from "../lib/whatsappLink.js";
 import { getPool } from "./pool.js";
 
 export interface CommunitySettings {
@@ -81,9 +82,14 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
       };
     }
 
-    const dbInvite = row.community_invite_url?.trim() ?? "";
+    const dbInvite = normalizeCommunityInviteUrl(
+      row.community_invite_url ?? "",
+    );
+    const fallbackEnvInvite = envInvite.inviteUrl
+      ? normalizeCommunityInviteUrl(envInvite.inviteUrl)
+      : null;
     const effectiveInviteUrl =
-      dbInvite && isValidHttpUrl(dbInvite) ? dbInvite : envInvite.inviteUrl;
+      dbInvite && isValidHttpUrl(dbInvite) ? dbInvite : fallbackEnvInvite;
     const dbNotifyEmail = row.notification_email?.trim().toLowerCase() ?? "";
 
     return {
@@ -144,7 +150,7 @@ export async function updateCommunitySettings(input: {
     [
       input.registrationOpen,
       input.communityPlatform,
-      input.communityInviteUrl.trim(),
+      normalizeCommunityInviteUrl(input.communityInviteUrl),
       input.welcomeMessageTemplate.trim() || DEFAULT_WELCOME_TEMPLATE,
       input.emailNotificationsEnabled,
       input.notificationEmail.trim().toLowerCase(),

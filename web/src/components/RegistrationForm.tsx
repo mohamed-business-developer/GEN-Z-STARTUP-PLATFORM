@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpLeft,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   ExternalLink,
   Loader2,
   MapPin,
@@ -26,6 +28,12 @@ import {
   type RegistrationField,
   validateRegistration,
 } from "@/lib/validation";
+import {
+  buildInviteLaunchTargets,
+  detectClientEnvironment,
+  type ClientEnvironment,
+  type InviteLaunchTargets,
+} from "@/lib/whatsappLink";
 
 interface FormState {
   fullName: string;
@@ -41,6 +49,8 @@ interface SuccessResult {
   governorateName: string;
   platform: "whatsapp" | "discord";
   inviteUrl: string | null;
+  launchTargets: InviteLaunchTargets | null;
+  clientEnv: ClientEnvironment;
   inviteConfigured: boolean;
   inviteMatchedGovernorate: boolean;
 }
@@ -56,16 +66,6 @@ const INITIAL_FORM_STATE: FormState = {
 
 const REDIRECT_DELAY_SECONDS = 4;
 
-function isSafeHttpUrl(value: string | null | undefined): value is string {
-  if (!value) return false;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
 export function RegistrationForm() {
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
   const [countryCode, setCountryCode] = useState<PhoneCountryChoice>("EG");
@@ -76,6 +76,8 @@ export function RegistrationForm() {
   const [success, setSuccess] = useState<SuccessResult | null>(null);
   const [countdown, setCountdown] = useState<number>(REDIRECT_DELAY_SECONDS);
   const [autoRedirectEnabled, setAutoRedirectEnabled] = useState(true);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [appHandoffPending, setAppHandoffPending] = useState(false);
 
   function focusFirstInvalidField(fieldErrors: RegistrationErrors) {
     const fieldOrder: RegistrationField[] = [
@@ -97,13 +99,26 @@ export function RegistrationForm() {
   }
 
   useEffect(() => {
-    if (!isSafeHttpUrl(success?.inviteUrl) || !autoRedirectEnabled) {
+    const targets = success?.launchTargets;
+    if (!targets || !autoRedirectEnabled) {
       return;
     }
 
-    const safeInviteUrl = success.inviteUrl;
     if (countdown <= 0) {
-      window.location.assign(safeInviteUrl);
+      if (success.clientEnv.isMobile && targets.appDeepLink) {
+        // Trigger the native WhatsApp URI directly instead of an automatic HTTPS redirect
+        // that mobile browsers often forward to the Google Play Store.
+        window.location.href = targets.appDeepLink;
+        const fallbackTimer = window.setTimeout(() => {
+          if (document.visibilityState === "visible") {
+            setAutoRedirectEnabled(false);
+            setAppHandoffPending(true);
+          }
+        }, 1200);
+        return () => window.clearTimeout(fallbackTimer);
+      }
+
+      window.location.assign(targets.cleanWebUrl);
       return;
     }
 
@@ -206,9 +221,13 @@ export function RegistrationForm() {
         return;
       }
 
-      const safeInviteUrl = isSafeHttpUrl(data.inviteUrl)
-        ? data.inviteUrl
-        : null;
+      const resolvedPlatform: "whatsapp" | "discord" =
+        data.platform === "discord" ? "discord" : "whatsapp";
+      const launchTargets = buildInviteLaunchTargets(
+        data.inviteUrl,
+        resolvedPlatform,
+      );
+      const safeInviteUrl = launchTargets?.cleanWebUrl ?? null;
       const fallbackGovName =
         EGYPT_GOVERNORATES.find(
           (item) => item.code === validation.data.governorate,
@@ -217,13 +236,17 @@ export function RegistrationForm() {
       setSuccess({
         memberName: data.memberName ?? validation.data.fullName,
         governorateName: data.governorateName ?? fallbackGovName,
-        platform: data.platform === "discord" ? "discord" : "whatsapp",
+        platform: resolvedPlatform,
         inviteUrl: safeInviteUrl,
+        launchTargets,
+        clientEnv: detectClientEnvironment(),
         inviteConfigured: Boolean(data.inviteConfigured && safeInviteUrl),
         inviteMatchedGovernorate: Boolean(
           data.inviteMatchedGovernorate && safeInviteUrl,
         ),
       });
+      setCopiedInvite(false);
+      setAppHandoffPending(false);
       setCountdown(REDIRECT_DELAY_SECONDS);
       setAutoRedirectEnabled(true);
       window.dispatchEvent(new CustomEvent("genz:member-registered"));
@@ -256,8 +279,33 @@ export function RegistrationForm() {
     setErrors({});
     setServerError(null);
     setSuccess(null);
+    setCopiedInvite(false);
+    setAppHandoffPending(false);
     setCountdown(REDIRECT_DELAY_SECONDS);
     setAutoRedirectEnabled(true);
+  }
+
+  async function handleCopyInviteLink() {
+    const cleanUrl = success?.launchTargets?.cleanWebUrl;
+    if (!cleanUrl) return;
+    try {
+      await navigator.clipboard.writeText(cleanUrl);
+      setCopiedInvite(true);
+      window.setTimeout(() => setCopiedInvite(false), 2500);
+    } catch {
+      // Ignore if clipboard API is unavailable inside restricted WebViews
+    }
+  }
+
+  function handlePrimaryJoinClick() {
+    setAutoRedirectEnabled(false);
+    if (success?.clientEnv.isMobile && success.launchTargets?.appDeepLink) {
+      window.setTimeout(() => {
+        if (document.visibilityState === "visible") {
+          setAppHandoffPending(true);
+        }
+      }, 1400);
+    }
   }
 
   const selectedCountryMeta = getPhoneCountryOption(countryCode);
@@ -294,88 +342,196 @@ export function RegistrationForm() {
                   </span>
                 </h2>
 
-                {success.inviteUrl ? (
-                  <>
-                    <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-slate-300 sm:text-base">
-                      {success.inviteMatchedGovernorate ? (
-                        <>
-                          تم تسجيل بياناتك بنجاح! تقدر تدخل جروب محافظة{" "}
-                          <span className="font-bold text-[#FDC903]">
-                            {success.governorateName}
-                          </span>{" "}
-                          على{" "}
-                          <span
-                            dir="ltr"
-                            className="font-latin font-semibold text-white"
-                          >
-                            {platformLabel}
-                          </span>{" "}
-                          مباشرة من الزر اللي تحت.
-                        </>
-                      ) : (
-                        <>
-                          تم تسجيل بياناتك بنجاح. تقدر تدخل جروب{" "}
-                          <span
-                            dir="ltr"
-                            className="font-latin font-semibold text-white"
-                          >
-                            {platformLabel}
-                          </span>{" "}
-                          الرئيسي للمجتمع دلوقتي لحين ربط جروب{" "}
-                          <span className="font-semibold text-[#FDC903]">
-                            {success.governorateName}
-                          </span>
-                          .
-                        </>
-                      )}
-                    </p>
+                {success.launchTargets ? (
+                  (() => {
+                    const targets = success.launchTargets;
+                    const useDirectAppLink = Boolean(
+                      success.clientEnv.isMobile && targets.appDeepLink,
+                    );
+                    const primaryHref =
+                      useDirectAppLink && targets.appDeepLink
+                        ? targets.appDeepLink
+                        : targets.cleanWebUrl;
 
-                    <div className="mt-6 flex flex-col items-center gap-3 sm:mt-7">
-                      <a
-                        href={success.inviteUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-xl bg-[#FDC903] px-5 py-3.5 text-base font-bold text-[#000B27] shadow-[0_0_32px_rgba(253,201,3,0.34)] transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-[#FFD93D] active:scale-[0.98] sm:w-auto sm:min-w-[280px] sm:px-6 sm:py-4"
-                      >
-                        <MessageCircle className="h-5 w-5" aria-hidden="true" />
-                        <span>
-                          {success.inviteMatchedGovernorate
-                            ? `ادخل جروب ${success.governorateName} دلوقتي`
-                            : `ادخل جروب ${platformLabel} دلوقتي`}
-                        </span>
-                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                      </a>
+                    return (
+                      <>
+                        <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-slate-300 sm:text-base">
+                          {success.inviteMatchedGovernorate ? (
+                            <>
+                              تم تسجيل بياناتك بنجاح! تقدر تدخل جروب محافظة{" "}
+                              <span className="font-bold text-[#FDC903]">
+                                {success.governorateName}
+                              </span>{" "}
+                              في تطبيق{" "}
+                              <span
+                                dir="ltr"
+                                className="font-latin font-semibold text-white"
+                              >
+                                {platformLabel}
+                              </span>{" "}
+                              مباشرة من الزر اللي تحت.
+                            </>
+                          ) : (
+                            <>
+                              تم تسجيل بياناتك بنجاح. تقدر تدخل جروب{" "}
+                              <span
+                                dir="ltr"
+                                className="font-latin font-semibold text-white"
+                              >
+                                {platformLabel}
+                              </span>{" "}
+                              الرئيسي للمجتمع دلوقتي لحين ربط جروب{" "}
+                              <span className="font-semibold text-[#FDC903]">
+                                {success.governorateName}
+                              </span>
+                              .
+                            </>
+                          )}
+                        </p>
 
-                      {autoRedirectEnabled ? (
-                        <div className="mt-2 w-full max-w-xs space-y-2">
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                            <div
-                              style={{
-                                animationDuration: `${REDIRECT_DELAY_SECONDS}s`,
-                              }}
-                              className="animate-countdown-bar h-full bg-[#FDC903]"
+                        <div className="mt-6 flex flex-col items-center gap-3 sm:mt-7">
+                          <a
+                            href={primaryHref}
+                            target={useDirectAppLink ? undefined : "_blank"}
+                            rel={
+                              useDirectAppLink
+                                ? undefined
+                                : "noopener noreferrer"
+                            }
+                            onClick={handlePrimaryJoinClick}
+                            className="inline-flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-xl bg-[#FDC903] px-5 py-3.5 text-base font-bold text-[#000B27] shadow-[0_0_32px_rgba(253,201,3,0.34)] transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-[#FFD93D] active:scale-[0.98] sm:w-auto sm:min-w-[280px] sm:px-6 sm:py-4"
+                          >
+                            <MessageCircle
+                              className="h-5 w-5"
+                              aria-hidden="true"
                             />
-                          </div>
-                          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-300">
                             <span>
-                              جاري تحويلك تلقائياً خلال {countdown} ثوانٍ...
+                              {useDirectAppLink
+                                ? success.inviteMatchedGovernorate
+                                  ? `افتح واتساب — جروب ${success.governorateName}`
+                                  : "افتح تطبيق واتساب دلوقتي"
+                                : success.inviteMatchedGovernorate
+                                  ? `ادخل جروب ${success.governorateName} دلوقتي`
+                                  : `ادخل جروب ${platformLabel} دلوقتي`}
                             </span>
+                            {useDirectAppLink ? (
+                              <ArrowUpLeft
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ExternalLink
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </a>
+
+                          <div className="flex flex-wrap items-center justify-center gap-2.5">
                             <button
                               type="button"
-                              onClick={() => setAutoRedirectEnabled(false)}
-                              className="rounded-md px-1.5 py-1 font-medium text-white underline underline-offset-4 hover:text-[#FDC903]"
+                              onClick={() => void handleCopyInviteLink()}
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-[#FDC903]/45 hover:text-[#FDC903]"
                             >
-                              إلغاء التحويل التلقائي
+                              {copiedInvite ? (
+                                <>
+                                  <Check
+                                    className="h-3.5 w-3.5 text-emerald-400"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="text-emerald-300">
+                                    تم نسخ رابط الجروب
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  <span>نسخ رابط الجروب</span>
+                                </>
+                              )}
                             </button>
+
+                            {targets.appDeepLink && (
+                              <a
+                                href={
+                                  useDirectAppLink
+                                    ? targets.cleanWebUrl
+                                    : targets.appDeepLink
+                                }
+                                target={useDirectAppLink ? "_blank" : undefined}
+                                rel={
+                                  useDirectAppLink
+                                    ? "noopener noreferrer"
+                                    : undefined
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-white/25 hover:text-white"
+                              >
+                                <span>
+                                  {useDirectAppLink
+                                    ? "رابط الويب البديل"
+                                    : "فتح في تطبيق واتساب"}
+                                </span>
+                                <ExternalLink
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />
+                              </a>
+                            )}
                           </div>
+
+                          {autoRedirectEnabled ? (
+                            <div className="mt-2 w-full max-w-xs space-y-2">
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                                <div
+                                  style={{
+                                    animationDuration: `${REDIRECT_DELAY_SECONDS}s`,
+                                  }}
+                                  className="animate-countdown-bar h-full bg-[#FDC903]"
+                                />
+                              </div>
+                              <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-300">
+                                <span>
+                                  {useDirectAppLink
+                                    ? `جاري فتح تطبيق واتساب خلال ${countdown} ثوانٍ...`
+                                    : `جاري تحويلك تلقائياً خلال ${countdown} ثوانٍ...`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setAutoRedirectEnabled(false)}
+                                  className="rounded-md px-1.5 py-1 font-medium text-white underline underline-offset-4 hover:text-[#FDC903]"
+                                >
+                                  إلغاء التحويل التلقائي
+                                </button>
+                              </div>
+                            </div>
+                          ) : appHandoffPending ? (
+                            <p className="mt-1 max-w-sm rounded-xl border border-amber-400/25 bg-amber-400/[0.08] px-3.5 py-2.5 text-xs leading-6 text-amber-100">
+                              لو تطبيق واتساب ما فتحش تلقائياً، اضغط الزر
+                              الأصفر فوق لفتحه مباشرة أو انسخ رابط الجروب وافتحه
+                              من داخل واتساب.
+                            </p>
+                          ) : (
+                            <p className="mt-1 text-xs text-slate-400">
+                              تم إيقاف التحويل التلقائي — اضغط الزر فوق وقت ما
+                              تحب.
+                            </p>
+                          )}
+
+                          {success.clientEnv.isInAppBrowser && (
+                            <p className="max-w-sm rounded-xl border border-sky-400/25 bg-sky-400/[0.08] px-3.5 py-2.5 text-xs leading-6 text-sky-100">
+                              تنبيه: متصفح فيسبوك أو إنستغرام الداخلي بيحوّل
+                              روابط واتساب لـ Google Play أحياناً. انسخ الرابط
+                              بالزر اللي فوق أو افتح الصفحة في متصفح Chrome أو
+                              Safari.
+                            </p>
+                          )}
                         </div>
-                      ) : (
-                        <p className="mt-1 text-xs text-slate-400">
-                          تم إيقاف التحويل التلقائي — اضغط الزر فوق وقت ما تحب.
-                        </p>
-                      )}
-                    </div>
-                  </>
+                      </>
+                    );
+                  })()
                 ) : (
                   <div className="mx-auto mt-4 max-w-md space-y-3">
                     <p className="text-sm leading-7 text-slate-200">
