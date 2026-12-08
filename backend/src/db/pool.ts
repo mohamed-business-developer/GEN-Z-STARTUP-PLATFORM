@@ -44,14 +44,22 @@ function prepareConnection(rawUrl: string): {
 /** Returns a lazy-initialized PostgreSQL Pool so builds and typechecks work without DATABASE_URL. */
 export function getPool(): pg.Pool {
   if (!poolInstance) {
+    const isVercel = Boolean(process.env.VERCEL);
     const { connectionString, ssl } = prepareConnection(getDatabaseUrl());
-    poolInstance = new Pool({
+    const pool = new Pool({
       connectionString,
-      max: 10,
-      idleTimeoutMillis: 30_000,
+      max: isVercel ? 3 : 10,
+      idleTimeoutMillis: isVercel ? 10_000 : 30_000,
       connectionTimeoutMillis: 15_000,
       ssl,
     });
+    pool.on("error", (err) => {
+      console.error("PostgreSQL pool idle client error:", err.message);
+      if (poolInstance === pool) {
+        poolInstance = null;
+      }
+    });
+    poolInstance = pool;
   }
   return poolInstance;
 }

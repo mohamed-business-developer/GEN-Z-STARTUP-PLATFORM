@@ -39,7 +39,7 @@ export function getAllowedOrigins(): string[] {
     "http://localhost:3000,http://localhost:3001";
   return raw
     .split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 }
 

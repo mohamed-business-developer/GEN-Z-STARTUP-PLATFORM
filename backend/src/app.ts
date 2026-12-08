@@ -11,6 +11,7 @@ export function createApp() {
   const app = express();
   const allowedOrigins = getAllowedOrigins();
 
+  app.set("trust proxy", 1);
   app.use(helmet());
   app.use(
     cors({
@@ -25,6 +26,14 @@ export function createApp() {
     }),
   );
   app.use(express.json({ limit: "100kb" }));
+
+  app.get("/", (_req, res) => {
+    res.json({
+      ok: true,
+      service: "gen-z-startup-backend",
+      health: "/health",
+    });
+  });
 
   app.get("/health", async (req, res) => {
     const checkDb = req.query.db === "1";
@@ -79,3 +88,6 @@ export function createApp() {
 
   return app;
 }
+
+const app = createApp();
+export default app;
