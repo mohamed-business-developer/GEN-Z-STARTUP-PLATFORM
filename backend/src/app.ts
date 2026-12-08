@@ -7,17 +7,25 @@ import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
 import { publicRouter } from "./routes/public.js";
 
-const helmetMiddlewareFactory =
-  typeof helmetNamespace.default === "function"
-    ? helmetNamespace.default
-    : (helmetNamespace as unknown as typeof helmetNamespace.default);
+function createHelmetMiddleware(): express.RequestHandler {
+  const ns = helmetNamespace as unknown as { default?: unknown };
+  const factory =
+    typeof ns.default === "function"
+      ? ns.default
+      : ns.default &&
+          typeof (ns.default as { default?: unknown }).default === "function"
+        ? (ns.default as { default: unknown }).default
+        : helmetNamespace;
+
+  return (factory as () => express.RequestHandler)();
+}
 
 export function createApp() {
   const app = express();
   const allowedOrigins = getAllowedOrigins();
 
   app.set("trust proxy", 1);
-  app.use(helmetMiddlewareFactory());
+  app.use(createHelmetMiddleware());
   app.use(
     cors({
       origin(origin, callback) {
