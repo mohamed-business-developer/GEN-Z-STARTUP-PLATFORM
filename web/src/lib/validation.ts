@@ -1,3 +1,8 @@
+import {
+  parsePhoneNumberFromString,
+  type CountryCode,
+} from "libphonenumber-js/min";
+
 export const PROJECT_STAGES = [
   {
     value: "idea",
@@ -18,6 +23,46 @@ export const PROJECT_STAGES = [
 
 export type ProjectStage = (typeof PROJECT_STAGES)[number]["value"];
 
+export interface PhoneCountryOption {
+  code: CountryCode | "INTL";
+  nameAr: string;
+  dialCode: string;
+  flag: string;
+  example: string;
+}
+
+export const PHONE_COUNTRIES: readonly PhoneCountryOption[] = [
+  { code: "EG", nameAr: "مصر", dialCode: "+20", flag: "🇪🇬", example: "01012345678" },
+  { code: "SA", nameAr: "السعودية", dialCode: "+966", flag: "🇸🇦", example: "0501234567" },
+  { code: "AE", nameAr: "الإمارات", dialCode: "+971", flag: "🇦🇪", example: "0501234567" },
+  { code: "KW", nameAr: "الكويت", dialCode: "+965", flag: "🇰🇼", example: "50123456" },
+  { code: "QA", nameAr: "قطر", dialCode: "+974", flag: "🇶🇦", example: "33123456" },
+  { code: "BH", nameAr: "البحرين", dialCode: "+973", flag: "🇧🇭", example: "36123456" },
+  { code: "OM", nameAr: "عُمان", dialCode: "+968", flag: "🇴🇲", example: "92123456" },
+  { code: "JO", nameAr: "الأردن", dialCode: "+962", flag: "🇯🇴", example: "0791234567" },
+  { code: "PS", nameAr: "فلسطين", dialCode: "+970", flag: "🇵🇸", example: "0591234567" },
+  { code: "LB", nameAr: "لبنان", dialCode: "+961", flag: "🇱🇧", example: "70123456" },
+  { code: "IQ", nameAr: "العراق", dialCode: "+964", flag: "🇮🇶", example: "07701234567" },
+  { code: "MA", nameAr: "المغرب", dialCode: "+212", flag: "🇲🇦", example: "0612345678" },
+  { code: "TN", nameAr: "تونس", dialCode: "+216", flag: "🇹🇳", example: "20123456" },
+  { code: "DZ", nameAr: "الجزائر", dialCode: "+213", flag: "🇩🇿", example: "0551234567" },
+  { code: "SD", nameAr: "السودان", dialCode: "+249", flag: "🇸🇩", example: "0912345678" },
+  { code: "LY", nameAr: "ليبيا", dialCode: "+218", flag: "🇱🇾", example: "0912345678" },
+  { code: "SY", nameAr: "سوريا", dialCode: "+963", flag: "🇸🇾", example: "0932123456" },
+  { code: "YE", nameAr: "اليمن", dialCode: "+967", flag: "🇾🇪", example: "771234567" },
+  { code: "TR", nameAr: "تركيا", dialCode: "+90", flag: "🇹🇷", example: "05321234567" },
+  { code: "GB", nameAr: "بريطانيا", dialCode: "+44", flag: "🇬🇧", example: "07700900123" },
+  { code: "DE", nameAr: "ألمانيا", dialCode: "+49", flag: "🇩🇪", example: "015123456789" },
+  { code: "US", nameAr: "أمريكا / كندا", dialCode: "+1", flag: "🇺🇸", example: "2025550123" },
+  { code: "INTL", nameAr: "دولة أخرى", dialCode: "+", flag: "🌍", example: "+33612345678" },
+];
+
+export type PhoneCountryChoice = (typeof PHONE_COUNTRIES)[number]["code"];
+
+const COUNTRY_BY_CODE = new Map<string, PhoneCountryOption>(
+  PHONE_COUNTRIES.map((country) => [country.code, country]),
+);
+
 export interface RegistrationInput {
   fullName: string;
   email: string;
@@ -31,7 +76,6 @@ export type RegistrationErrors = Partial<Record<RegistrationField, string>>;
 
 const VALID_STAGES = new Set<string>(PROJECT_STAGES.map((item) => item.value));
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE_PATTERN = /^\+?[0-9]{8,15}$/;
 
 export const MAX_BRIEF_LENGTH = 240;
 
@@ -46,12 +90,88 @@ export function normalizeArabicDigits(value: string): string {
     );
 }
 
-/** Strips formatting characters while preserving a leading '+' for international WhatsApp numbers. */
-export function normalizeWhatsapp(rawValue: string): string {
+/** Strips formatting characters while preserving leading '+' or converting leading '00' to '+'. */
+export function cleanPhoneInput(rawValue: string): string {
   const ascii = normalizeArabicDigits(rawValue).trim();
-  const hasPlus = ascii.startsWith("+");
-  const digitsOnly = ascii.replace(/\D/g, "");
+  const compact = ascii.replace(/[\s\-().]+/g, "");
+  if (compact.startsWith("00") && compact.length > 4) {
+    return `+${compact.slice(2).replace(/\D/g, "")}`;
+  }
+  const hasPlus = compact.startsWith("+");
+  const digitsOnly = compact.replace(/\D/g, "");
   return hasPlus ? `+${digitsOnly}` : digitsOnly;
+}
+
+export function getPhoneCountryOption(code?: string): PhoneCountryOption {
+  return (code && COUNTRY_BY_CODE.get(code)) || PHONE_COUNTRIES[0];
+}
+
+export type ParsedWhatsappResult =
+  | { ok: true; e164: string; country?: string }
+  | { ok: false; error: string };
+
+/** Parses and strictly validates an international WhatsApp number into E.164 format. */
+export function parseWhatsappNumber(
+  rawValue: string,
+  countryCode: string = "EG",
+): ParsedWhatsappResult {
+  const cleaned = cleanPhoneInput(rawValue);
+  if (!cleaned) {
+    return { ok: false, error: "رقم الواتساب مطلوب." };
+  }
+
+  const countryMeta = getPhoneCountryOption(countryCode);
+  const isIntl = countryMeta.code === "INTL";
+
+  let parsed = cleaned.startsWith("+")
+    ? parsePhoneNumberFromString(cleaned)
+    : isIntl
+      ? parsePhoneNumberFromString(`+${cleaned}`)
+      : parsePhoneNumberFromString(cleaned, countryMeta.code as CountryCode);
+
+  // If user pasted local digits after manually removing '+', retry with the country dial code.
+  if (
+    (!parsed || !parsed.isValid()) &&
+    !cleaned.startsWith("+") &&
+    !isIntl &&
+    cleaned.length >= 6
+  ) {
+    const withDial = parsePhoneNumberFromString(
+      `${countryMeta.dialCode}${cleaned.replace(/^0+/, "")}`,
+    );
+    if (withDial?.isValid()) {
+      parsed = withDial;
+    }
+  }
+
+  if (!parsed || !parsed.isValid()) {
+    if (isIntl) {
+      return {
+        ok: false,
+        error:
+          "اكتب رقم الواتساب كاملاً يبدأ بكود الدولة مثل +33612345678.",
+      };
+    }
+
+    return {
+      ok: false,
+      error: `رقم الواتساب غير مكتمل أو غير صحيح لدولة ${countryMeta.nameAr} (مثال: ${countryMeta.example}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    e164: parsed.number,
+    country: parsed.country,
+  };
+}
+
+export function normalizeWhatsapp(
+  rawValue: string,
+  countryCode: string = "EG",
+): string {
+  const result = parseWhatsappNumber(rawValue, countryCode);
+  return result.ok ? result.e164 : cleanPhoneInput(rawValue);
 }
 
 export function getStageLabel(stage: ProjectStage): string {
@@ -90,8 +210,11 @@ export function validateRegistration(raw: unknown): ValidationResult {
       : "";
   const email =
     typeof record.email === "string" ? record.email.trim().toLowerCase() : "";
-  const whatsapp =
-    typeof record.whatsapp === "string" ? normalizeWhatsapp(record.whatsapp) : "";
+  const countryCode =
+    typeof record.countryCode === "string" ? record.countryCode.trim() : "EG";
+  const rawWhatsapp =
+    typeof record.whatsapp === "string" ? record.whatsapp : "";
+  const parsedWhatsapp = parseWhatsappNumber(rawWhatsapp, countryCode);
   const stage = typeof record.stage === "string" ? record.stage.trim() : "";
   const projectBrief =
     typeof record.projectBrief === "string"
@@ -112,11 +235,8 @@ export function validateRegistration(raw: unknown): ValidationResult {
     errors.email = "اكتب بريد إلكتروني صحيح مثل name@example.com.";
   }
 
-  if (!whatsapp) {
-    errors.whatsapp = "رقم الواتساب مطلوب.";
-  } else if (!PHONE_PATTERN.test(whatsapp)) {
-    errors.whatsapp =
-      "اكتب رقم واتساب صحيح مكون من 8 إلى 15 رقماً (مثال: +201012345678).";
+  if (!parsedWhatsapp.ok) {
+    errors.whatsapp = parsedWhatsapp.error;
   }
 
   if (!VALID_STAGES.has(stage)) {
@@ -127,7 +247,7 @@ export function validateRegistration(raw: unknown): ValidationResult {
     errors.projectBrief = `النبذة طويلة جداً (الحد الأقصى ${MAX_BRIEF_LENGTH} حرفاً).`;
   }
 
-  if (Object.keys(errors).length > 0) {
+  if (Object.keys(errors).length > 0 || !parsedWhatsapp.ok) {
     return { ok: false, errors };
   }
 
@@ -136,7 +256,7 @@ export function validateRegistration(raw: unknown): ValidationResult {
     data: {
       fullName,
       email,
-      whatsapp,
+      whatsapp: parsedWhatsapp.e164,
       stage: stage as ProjectStage,
       projectBrief,
     },

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpLeft,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Loader2,
   MessageCircle,
@@ -11,7 +12,11 @@ import {
 } from "lucide-react";
 import { ScrollReveal } from "@/components/ScrollReveal";
 import {
+  getPhoneCountryOption,
   MAX_BRIEF_LENGTH,
+  parseWhatsappNumber,
+  PHONE_COUNTRIES,
+  type PhoneCountryChoice,
   PROJECT_STAGES,
   type ProjectStage,
   type RegistrationErrors,
@@ -56,6 +61,7 @@ function isSafeHttpUrl(value: string | null | undefined): value is string {
 
 export function RegistrationForm() {
   const [form, setForm] = useState<FormState>(INITIAL_FORM_STATE);
+  const [countryCode, setCountryCode] = useState<PhoneCountryChoice>("EG");
   const [errors, setErrors] = useState<RegistrationErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -124,6 +130,9 @@ export function RegistrationForm() {
 
     // Read current DOM form values too so browser autofill works even if React onChange did not fire.
     const domData = new FormData(event.currentTarget);
+    const activeCountry =
+      (String(domData.get("countryCode") ?? countryCode) as PhoneCountryChoice) ||
+      countryCode;
     const payload: FormState = {
       fullName: String(domData.get("fullName") ?? form.fullName),
       email: String(domData.get("email") ?? form.email),
@@ -134,8 +143,12 @@ export function RegistrationForm() {
       projectBrief: String(domData.get("projectBrief") ?? form.projectBrief),
     };
     setForm(payload);
+    setCountryCode(activeCountry);
 
-    const validation = validateRegistration(payload);
+    const validation = validateRegistration({
+      ...payload,
+      countryCode: activeCountry,
+    });
     if (!validation.ok) {
       setErrors(validation.errors);
       const firstMessage =
@@ -152,7 +165,10 @@ export function RegistrationForm() {
       const response = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...validation.data,
+          countryCode: activeCountry,
+        }),
       });
 
       const data = (await response.json()) as {
@@ -197,8 +213,24 @@ export function RegistrationForm() {
     }
   }
 
+  function handleWhatsappChange(value: string) {
+    updateField("whatsapp", value);
+    const trimmed = value.trim();
+    if (trimmed.startsWith("+") || trimmed.startsWith("00")) {
+      const detected = parseWhatsappNumber(trimmed, countryCode);
+      if (
+        detected.ok &&
+        detected.country &&
+        PHONE_COUNTRIES.some((item) => item.code === detected.country)
+      ) {
+        setCountryCode(detected.country as PhoneCountryChoice);
+      }
+    }
+  }
+
   function handleReset() {
     setForm(INITIAL_FORM_STATE);
+    setCountryCode("EG");
     setErrors({});
     setServerError(null);
     setSuccess(null);
@@ -206,6 +238,10 @@ export function RegistrationForm() {
     setAutoRedirectEnabled(true);
   }
 
+  const selectedCountryMeta = getPhoneCountryOption(countryCode);
+  const phonePreview = form.whatsapp.trim()
+    ? parseWhatsappNumber(form.whatsapp, countryCode)
+    : null;
   const platformLabel =
     success?.platform === "discord" ? "Discord" : "WhatsApp";
   const firstName = success?.memberName.split(" ")[0] ?? "";
@@ -370,8 +406,8 @@ export function RegistrationForm() {
                     )}
                   </div>
 
-                  <div className="grid gap-5 sm:grid-cols-2">
-                    <div>
+                  <div className="grid gap-5 sm:grid-cols-12">
+                    <div className="sm:col-span-5">
                       <label
                         htmlFor="email"
                         className="mb-2 block text-sm font-medium text-slate-100"
@@ -409,33 +445,92 @@ export function RegistrationForm() {
                       )}
                     </div>
 
-                    <div>
+                    <div className="sm:col-span-7">
                       <label
                         htmlFor="whatsapp"
                         className="mb-2 block text-sm font-medium text-slate-100"
                       >
-                        رقم الواتساب <span className="text-[#FDC903]">*</span>
+                        رقم الواتساب (بكود الدولة){" "}
+                        <span className="text-[#FDC903]">*</span>
                       </label>
-                      <input
-                        id="whatsapp"
-                        name="whatsapp"
-                        type="tel"
+                      <div
                         dir="ltr"
-                        inputMode="tel"
-                        suppressHydrationWarning
-                        required
-                        autoComplete="tel"
-                        placeholder="+20 101 234 5678"
-                        value={form.whatsapp}
-                        onChange={(event) =>
-                          updateField("whatsapp", event.target.value)
-                        }
-                        aria-invalid={Boolean(errors.whatsapp)}
-                        aria-describedby={
-                          errors.whatsapp ? "whatsapp-error" : "whatsapp-hint"
-                        }
-                        className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-4 py-3 text-left text-sm text-white placeholder:text-slate-400 transition-colors focus:border-[#FDC903] focus:outline-none focus:ring-2 focus:ring-[#FDC903]/25"
-                      />
+                        className={`flex items-stretch overflow-hidden rounded-xl border bg-[#020D2B] transition-colors focus-within:ring-2 ${
+                          errors.whatsapp
+                            ? "border-rose-500/60 focus-within:border-rose-400 focus-within:ring-rose-500/20"
+                            : phonePreview?.ok
+                              ? "border-emerald-500/50 focus-within:border-[#FDC903] focus-within:ring-[#FDC903]/25"
+                              : "border-white/12 focus-within:border-[#FDC903] focus-within:ring-[#FDC903]/25"
+                        }`}
+                      >
+                        <div className="relative flex shrink-0 items-center border-r border-white/10 bg-[#04143D]/70 px-3 text-sm text-white">
+                          <span className="pointer-events-none flex items-center gap-1.5 font-latin text-xs font-semibold sm:text-sm">
+                            <span aria-hidden="true">
+                              {selectedCountryMeta.flag}
+                            </span>
+                            <span className="text-[#FDC903]">
+                              {selectedCountryMeta.dialCode}
+                            </span>
+                            <ChevronDown
+                              className="h-3.5 w-3.5 text-slate-400"
+                              aria-hidden="true"
+                            />
+                          </span>
+                          <select
+                            id="countryCode"
+                            name="countryCode"
+                            aria-label="كود الدولة"
+                            suppressHydrationWarning
+                            value={countryCode}
+                            onChange={(event) => {
+                              setCountryCode(
+                                event.target.value as PhoneCountryChoice,
+                              );
+                              if (errors.whatsapp) {
+                                setErrors((prev) => {
+                                  const next = { ...prev };
+                                  delete next.whatsapp;
+                                  return next;
+                                });
+                              }
+                            }}
+                            className="absolute inset-0 h-full w-full cursor-pointer bg-[#04143D] text-white opacity-0"
+                          >
+                            {PHONE_COUNTRIES.map((country) => (
+                              <option
+                                key={country.code}
+                                value={country.code}
+                                className="bg-[#04143D] text-white"
+                              >
+                                {country.flag} {country.nameAr} (
+                                {country.dialCode})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <input
+                          id="whatsapp"
+                          name="whatsapp"
+                          type="tel"
+                          dir="ltr"
+                          inputMode="tel"
+                          suppressHydrationWarning
+                          required
+                          autoComplete="tel"
+                          placeholder={selectedCountryMeta.example}
+                          value={form.whatsapp}
+                          onChange={(event) =>
+                            handleWhatsappChange(event.target.value)
+                          }
+                          aria-invalid={Boolean(errors.whatsapp)}
+                          aria-describedby={
+                            errors.whatsapp ? "whatsapp-error" : "whatsapp-hint"
+                          }
+                          className="min-w-0 flex-1 bg-transparent px-3.5 py-3 text-left font-latin text-sm text-white placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </div>
+
                       {errors.whatsapp ? (
                         <p
                           id="whatsapp-error"
@@ -444,12 +539,40 @@ export function RegistrationForm() {
                         >
                           {errors.whatsapp}
                         </p>
+                      ) : phonePreview?.ok ? (
+                        <p
+                          id="whatsapp-hint"
+                          className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-400"
+                        >
+                          <span>رقم واتساب صحيح ✓</span>
+                          <span
+                            dir="ltr"
+                            className="font-latin font-semibold text-emerald-300"
+                          >
+                            {phonePreview.e164}
+                          </span>
+                        </p>
+                      ) : phonePreview && !phonePreview.ok ? (
+                        <p
+                          id="whatsapp-hint"
+                          className="mt-1.5 text-xs text-amber-300/90"
+                        >
+                          أكمل الرقم ({selectedCountryMeta.nameAr}: مثال{" "}
+                          <span dir="ltr" className="font-latin">
+                            {selectedCountryMeta.example}
+                          </span>
+                          )
+                        </p>
                       ) : (
                         <p
                           id="whatsapp-hint"
                           className="mt-1.5 text-xs text-slate-400"
                         >
-                          يفضل كتابة الرقم بكود الدولة
+                          اختر كود الدولة واكتب رقمك (مثال:{" "}
+                          <span dir="ltr" className="font-latin">
+                            {selectedCountryMeta.example}
+                          </span>
+                          )
                         </p>
                       )}
                     </div>

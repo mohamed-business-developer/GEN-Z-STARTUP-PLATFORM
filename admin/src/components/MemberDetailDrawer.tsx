@@ -10,11 +10,12 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type {
-  CommunityMember,
-  CommunitySettings,
-  MemberStatus,
-  ProjectStage,
+import {
+  buildWhatsAppUrl,
+  type CommunityMember,
+  type CommunitySettings,
+  type MemberStatus,
+  type ProjectStage,
 } from "@/lib/backend";
 
 const STAGE_LABELS: Record<ProjectStage, string> = {
@@ -32,8 +33,7 @@ const STATUS_OPTIONS: { value: MemberStatus; label: string }[] = [
 function buildPersonalizedWhatsAppUrl(
   member: CommunityMember,
   settings: CommunitySettings | null,
-): string {
-  const digits = member.whatsapp.replace(/\D/g, "");
+): string | null {
   const firstName = member.fullName.split(" ")[0] || member.fullName;
   const template =
     settings?.welcomeMessageTemplate ||
@@ -42,7 +42,7 @@ function buildPersonalizedWhatsAppUrl(
   if (settings?.effectiveInviteUrl) {
     message += `\nرابط الانضمام للجروب: ${settings.effectiveInviteUrl}`;
   }
-  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+  return buildWhatsAppUrl(member.whatsapp, message);
 }
 
 function formatArabicDate(iso: string): string {
@@ -176,15 +176,24 @@ export function MemberDetailDrawer({
               </span>
             </div>
 
-            <a
-              href={buildPersonalizedWhatsAppUrl(member, settings)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#FDC903]/35 bg-[#FDC903]/12 px-4 py-2.5 text-xs font-bold text-[#FFD93D] transition-colors hover:bg-[#FDC903]/20"
-            >
-              <MessageCircle className="h-4 w-4" aria-hidden="true" />
-              <span>إرسال رسالة ترحيب جاهزة على واتساب</span>
-            </a>
+            {(() => {
+              const waUrl = buildPersonalizedWhatsAppUrl(member, settings);
+              return waUrl ? (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#FDC903]/35 bg-[#FDC903]/12 px-4 py-2.5 text-xs font-bold text-[#FFD93D] transition-colors hover:bg-[#FDC903]/20"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>إرسال رسالة ترحيب جاهزة على واتساب</span>
+                </a>
+              ) : (
+                <p className="mt-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-center text-xs text-rose-300">
+                  رقم الواتساب المسجل غير مكتمل أو ينقصه كود الدولة.
+                </p>
+              );
+            })()}
           </div>
 
           {/* Project Brief */}

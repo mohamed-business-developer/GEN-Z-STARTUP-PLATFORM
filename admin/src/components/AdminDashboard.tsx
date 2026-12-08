@@ -25,14 +25,15 @@ import logoImg from "@/assets/logo.png";
 import { MemberDetailDrawer } from "@/components/MemberDetailDrawer";
 import { OverviewSection } from "@/components/OverviewSection";
 import { SettingsSection } from "@/components/SettingsSection";
-import type {
-  AdminUser,
-  CommunityMember,
-  CommunitySettings,
-  MemberSort,
-  MemberStatus,
-  MembersResponse,
-  ProjectStage,
+import {
+  buildWhatsAppUrl,
+  type AdminUser,
+  type CommunityMember,
+  type CommunitySettings,
+  type MemberSort,
+  type MemberStatus,
+  type MembersResponse,
+  type ProjectStage,
 } from "@/lib/backend";
 import { useIsClient } from "@/lib/use-is-client";
 
@@ -947,18 +948,29 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
                                     >
                                       {member.whatsapp}
                                     </span>
-                                    <a
-                                      href={`https://wa.me/${member.whatsapp.replace(/\D/g, "")}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 rounded-md border border-[#FDC903]/30 bg-[#FDC903]/10 px-2 py-0.5 text-[11px] font-medium text-[#FFD93D] hover:bg-[#FDC903]/20"
-                                    >
-                                      <MessageCircle
-                                        className="h-3 w-3"
-                                        aria-hidden="true"
-                                      />
-                                      <span>واتساب</span>
-                                    </a>
+                                    {(() => {
+                                      const waUrl = buildWhatsAppUrl(
+                                        member.whatsapp,
+                                      );
+                                      return waUrl ? (
+                                        <a
+                                          href={waUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 rounded-md border border-[#FDC903]/30 bg-[#FDC903]/10 px-2 py-0.5 text-[11px] font-medium text-[#FFD93D] hover:bg-[#FDC903]/20"
+                                        >
+                                          <MessageCircle
+                                            className="h-3 w-3"
+                                            aria-hidden="true"
+                                          />
+                                          <span>واتساب</span>
+                                        </a>
+                                      ) : (
+                                        <span className="rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[10px] text-rose-300">
+                                          رقم غير مكتمل
+                                        </span>
+                                      );
+                                    })()}
                                   </div>
                                 </td>
 

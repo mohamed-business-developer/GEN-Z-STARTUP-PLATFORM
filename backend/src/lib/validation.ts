@@ -1,3 +1,7 @@
+import {
+  parsePhoneNumberFromString,
+  type CountryCode,
+} from "libphonenumber-js/min";
 import { z } from "zod";
 
 export const PROJECT_STAGES = ["idea", "mvp", "live"] as const;
@@ -12,7 +16,6 @@ export type MemberSort = (typeof MEMBER_SORTS)[number];
 export const MAX_BRIEF_LENGTH = 240;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE_PATTERN = /^\+?[0-9]{8,15}$/;
 
 export function normalizeArabicDigits(value: string): string {
   return value
@@ -24,50 +27,89 @@ export function normalizeArabicDigits(value: string): string {
     );
 }
 
-export function normalizeWhatsapp(rawValue: string): string {
+function cleanPhoneInput(rawValue: string): string {
   const ascii = normalizeArabicDigits(rawValue).trim();
-  const hasPlus = ascii.startsWith("+");
-  const digitsOnly = ascii.replace(/\D/g, "");
+  const compact = ascii.replace(/[\s\-().]+/g, "");
+  if (compact.startsWith("00") && compact.length > 4) {
+    return `+${compact.slice(2).replace(/\D/g, "")}`;
+  }
+  const hasPlus = compact.startsWith("+");
+  const digitsOnly = compact.replace(/\D/g, "");
   return hasPlus ? `+${digitsOnly}` : digitsOnly;
+}
+
+export function normalizeWhatsapp(
+  rawValue: string,
+  countryCode: string = "EG",
+): string {
+  const cleaned = cleanPhoneInput(rawValue);
+  if (!cleaned) return "";
+
+  const parsed = cleaned.startsWith("+")
+    ? parsePhoneNumberFromString(cleaned)
+    : countryCode === "INTL"
+      ? parsePhoneNumberFromString(`+${cleaned}`)
+      : parsePhoneNumberFromString(cleaned, (countryCode || "EG") as CountryCode);
+
+  return parsed?.isValid() ? parsed.number : "";
 }
 
 function stripControlChars(value: string): string {
   return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 }
 
-export const registerSchema = z.object({
-  fullName: z
-    .string({ required_error: "من فضلك اكتب اسمك بالكامل." })
-    .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
-    .refine((v) => v.length >= 2, "من فضلك اكتب اسمك بالكامل (حرفين على الأقل).")
-    .refine((v) => v.length <= 80, "الاسم طويل جداً (الحد الأقصى 80 حرفاً)."),
-  email: z
-    .string({ required_error: "البريد الإلكتروني مطلوب." })
-    .transform((v) => stripControlChars(v).trim().toLowerCase())
-    .refine(
-      (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
-      "اكتب بريد إلكتروني صحيح مثل name@example.com.",
-    ),
-  whatsapp: z
-    .string({ required_error: "رقم الواتساب مطلوب." })
-    .transform((v) => normalizeWhatsapp(v))
-    .refine(
-      (v) => PHONE_PATTERN.test(v),
-      "اكتب رقم واتساب صحيح مكون من 8 إلى 15 رقماً (مثال: +201012345678).",
-    ),
-  stage: z.enum(PROJECT_STAGES, {
-    errorMap: () => ({ message: "اختر مرحلة مشروعك الحالية." }),
-  }),
-  projectBrief: z
-    .string()
-    .optional()
-    .default("")
-    .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n"))
-    .refine(
-      (v) => v.length <= MAX_BRIEF_LENGTH,
-      `النبذة طويلة جداً (الحد الأقصى ${MAX_BRIEF_LENGTH} حرفاً).`,
-    ),
-});
+export const registerSchema = z
+  .object({
+    fullName: z
+      .string({ required_error: "من فضلك اكتب اسمك بالكامل." })
+      .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
+      .refine(
+        (v) => v.length >= 2,
+        "من فضلك اكتب اسمك بالكامل (حرفين على الأقل).",
+      )
+      .refine((v) => v.length <= 80, "الاسم طويل جداً (الحد الأقصى 80 حرفاً)."),
+    email: z
+      .string({ required_error: "البريد الإلكتروني مطلوب." })
+      .transform((v) => stripControlChars(v).trim().toLowerCase())
+      .refine(
+        (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
+        "اكتب بريد إلكتروني صحيح مثل name@example.com.",
+      ),
+    countryCode: z.string().trim().max(8).optional().default("EG"),
+    whatsapp: z.string({ required_error: "رقم الواتساب مطلوب." }),
+    stage: z.enum(PROJECT_STAGES, {
+      errorMap: () => ({ message: "اختر مرحلة مشروعك الحالية." }),
+    }),
+    projectBrief: z
+      .string()
+      .optional()
+      .default("")
+      .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n"))
+      .refine(
+        (v) => v.length <= MAX_BRIEF_LENGTH,
+        `النبذة طويلة جداً (الحد الأقصى ${MAX_BRIEF_LENGTH} حرفاً).`,
+      ),
+  })
+  .transform((data, ctx) => {
+    const normalized = normalizeWhatsapp(data.whatsapp, data.countryCode);
+    if (!normalized) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["whatsapp"],
+        message:
+          "رقم الواتساب غير مكتمل أو ينقصه كود الدولة الصحيح (مثال: +201012345678).",
+      });
+      return z.NEVER;
+    }
+
+    return {
+      fullName: data.fullName,
+      email: data.email,
+      whatsapp: normalized,
+      stage: data.stage,
+      projectBrief: data.projectBrief,
+    };
+  });
 
 export const loginSchema = z.object({
   email: z

@@ -73,6 +73,22 @@ const STAGE_BADGE_STYLES: Record<
   },
 };
 
+function buildWhatsAppUrl(rawPhone: string): string | null {
+  let digits = rawPhone.replace(/\D/g, "");
+  if (digits.startsWith("00") && digits.length > 4) {
+    digits = digits.slice(2);
+  }
+  if (/^01[0125]\d{8}$/.test(digits)) {
+    digits = `20${digits.slice(1)}`;
+  } else if (/^200(1[0125]\d{8})$/.test(digits)) {
+    digits = `20${digits.slice(3)}`;
+  }
+  if (!/^\d{8,15}$/.test(digits) || digits.startsWith("0")) {
+    return null;
+  }
+  return `https://wa.me/${digits}`;
+}
+
 export function buildNotificationEmail(payload: NewMemberEmailPayload): {
   subject: string;
   text: string;
@@ -81,8 +97,7 @@ export function buildNotificationEmail(payload: NewMemberEmailPayload): {
   const stageLabel = STAGE_LABELS[payload.stage];
   const stageStyle = STAGE_BADGE_STYLES[payload.stage];
   const briefText = payload.projectBrief.trim() || "لم يضف نبذة بعد.";
-  const whatsappDigits = payload.whatsapp.replace(/\D/g, "");
-  const whatsappUrl = whatsappDigits ? `https://wa.me/${whatsappDigits}` : null;
+  const whatsappUrl = buildWhatsAppUrl(payload.whatsapp);
   const adminUrl = getSafeAdminPanelUrl();
   const timestamp = formatCairoTimestamp(payload.createdAt);
 

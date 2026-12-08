@@ -63,6 +63,27 @@ export interface CommunitySettings {
   updatedAt: string | null;
 }
 
+export function buildWhatsAppUrl(
+  rawPhone: string,
+  message?: string,
+): string | null {
+  let digits = rawPhone.replace(/\D/g, "");
+  if (digits.startsWith("00") && digits.length > 4) {
+    digits = digits.slice(2);
+  }
+  if (/^01[0125]\d{8}$/.test(digits)) {
+    digits = `20${digits.slice(1)}`;
+  } else if (/^200(1[0125]\d{8})$/.test(digits)) {
+    digits = `20${digits.slice(3)}`;
+  }
+  if (!/^\d{8,15}$/.test(digits) || digits.startsWith("0")) {
+    return null;
+  }
+  return message
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/${digits}`;
+}
+
 export function getBackendApiUrl(): string {
   return (
     process.env.BACKEND_API_URL?.trim().replace(/\/+$/, "") ||
