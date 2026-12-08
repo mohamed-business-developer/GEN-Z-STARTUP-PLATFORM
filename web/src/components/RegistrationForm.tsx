@@ -124,7 +124,6 @@ export function RegistrationForm() {
 
     // Read current DOM form values too so browser autofill works even if React onChange did not fire.
     const domData = new FormData(event.currentTarget);
-    const companyWebsite = String(domData.get("companyWebsite") ?? "");
     const payload: FormState = {
       fullName: String(domData.get("fullName") ?? form.fullName),
       email: String(domData.get("email") ?? form.email),
@@ -153,7 +152,7 @@ export function RegistrationForm() {
       const response = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, companyWebsite }),
+        body: JSON.stringify(payload),
       });
 
       const data = (await response.json()) as {
@@ -335,20 +334,6 @@ export function RegistrationForm() {
                 </div>
 
                 <form onSubmit={handleSubmit} noValidate className="space-y-5">
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none fixed -top-[9999px] left-0 h-0 w-0 overflow-hidden opacity-0"
-                  >
-                    <label htmlFor="companyWebsite">الموقع الإلكتروني</label>
-                    <input
-                      id="companyWebsite"
-                      name="companyWebsite"
-                      type="text"
-                      tabIndex={-1}
-                      autoComplete="off"
-                      suppressHydrationWarning
-                    />
-                  </div>
                   <div>
                     <label
                       htmlFor="fullName"

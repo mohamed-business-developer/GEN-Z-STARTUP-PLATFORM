@@ -52,18 +52,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (
-    body &&
-    typeof body === "object" &&
-    typeof (body as { companyWebsite?: unknown }).companyWebsite === "string" &&
-    (body as { companyWebsite: string }).companyWebsite.trim().length > 0
-  ) {
-    return Response.json(
-      { ok: false, message: "تعذر إتمام الطلب." },
-      { status: 400 },
-    );
-  }
-
   const validation = validateRegistration(body);
   if (!validation.ok) {
     return Response.json(
