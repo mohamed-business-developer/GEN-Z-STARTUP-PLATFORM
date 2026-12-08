@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  MapPin,
   Menu,
   MessageCircle,
   RefreshCw,
@@ -22,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import logoImg from "@/assets/logo.png";
+import { GovernoratesSection } from "@/components/GovernoratesSection";
 import { MemberDetailDrawer } from "@/components/MemberDetailDrawer";
 import { OverviewSection } from "@/components/OverviewSection";
 import { SettingsSection } from "@/components/SettingsSection";
@@ -30,6 +32,7 @@ import {
   type AdminUser,
   type CommunityMember,
   type CommunitySettings,
+  type GovernorateGroup,
   type MemberSort,
   type MemberStatus,
   type MembersResponse,
@@ -37,7 +40,7 @@ import {
 } from "@/lib/backend";
 import { useIsClient } from "@/lib/use-is-client";
 
-type AdminTab = "overview" | "members" | "settings";
+type AdminTab = "overview" | "members" | "governorates" | "settings";
 
 const STAGE_LABELS: Record<ProjectStage, string> = {
   idea: "فكرة لسه في البداية",
@@ -87,6 +90,7 @@ function downloadMembersCsv(members: CommunityMember[]) {
     "الاسم",
     "البريد الإلكتروني",
     "الواتساب",
+    "المحافظة",
     "مرحلة المشروع",
     "الحالة",
     "نبذة المشروع",
@@ -98,6 +102,7 @@ function downloadMembersCsv(members: CommunityMember[]) {
     m.fullName,
     m.email,
     m.whatsapp,
+    m.governorateName,
     STAGE_LABELS[m.stage],
     STATUS_META[m.status].label,
     m.projectBrief,
@@ -133,11 +138,13 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [stageFilter, setStageFilter] = useState<"all" | ProjectStage>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | MemberStatus>("all");
+  const [governorateFilter, setGovernorateFilter] = useState<string>("all");
   const [sortOrder, setSortOrder] = useState<MemberSort>("newest");
   const [page, setPage] = useState(1);
 
   const [data, setData] = useState<MembersResponse | null>(null);
   const [settings, setSettings] = useState<CommunitySettings | null>(null);
+  const [governorates, setGovernorates] = useState<GovernorateGroup[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [resolvedKey, setResolvedKey] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -152,7 +159,7 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
-  const queryKey = `${page}:${stageFilter}:${statusFilter}:${sortOrder}:${debouncedSearch}:${reloadKey}`;
+  const queryKey = `${page}:${stageFilter}:${statusFilter}:${governorateFilter}:${sortOrder}:${debouncedSearch}:${reloadKey}`;
   const isLoading = resolvedKey !== queryKey;
 
   useEffect(() => {
@@ -174,6 +181,7 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
           limit: "20",
           stage: stageFilter,
           status: statusFilter,
+          governorate: governorateFilter,
           sort: sortOrder,
         });
         if (debouncedSearch) {
@@ -223,6 +231,7 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
     page,
     stageFilter,
     statusFilter,
+    governorateFilter,
     sortOrder,
     debouncedSearch,
     queryKey,
@@ -233,27 +242,42 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
     if (!isClient) return;
     let cancelled = false;
 
-    async function fetchSettings() {
+    async function fetchAdminConfig() {
       try {
-        const response = await fetch("/api/settings", { cache: "no-store" });
-        if (!response.ok) return;
-        const json = (await response.json()) as {
-          ok?: boolean;
-          settings?: CommunitySettings;
-        };
-        if (!cancelled && json.ok && json.settings) {
-          setSettings(json.settings);
+        const [settingsRes, govRes] = await Promise.all([
+          fetch("/api/settings", { cache: "no-store" }),
+          fetch("/api/governorates", { cache: "no-store" }),
+        ]);
+
+        if (settingsRes.ok) {
+          const settingsJson = (await settingsRes.json()) as {
+            ok?: boolean;
+            settings?: CommunitySettings;
+          };
+          if (!cancelled && settingsJson.ok && settingsJson.settings) {
+            setSettings(settingsJson.settings);
+          }
+        }
+
+        if (govRes.ok) {
+          const govJson = (await govRes.json()) as {
+            ok?: boolean;
+            governorates?: GovernorateGroup[];
+          };
+          if (!cancelled && govJson.ok && Array.isArray(govJson.governorates)) {
+            setGovernorates(govJson.governorates);
+          }
         }
       } catch {
-        // Keep null silently
+        // Keep null/empty silently
       }
     }
 
-    void fetchSettings();
+    void fetchAdminConfig();
     return () => {
       cancelled = true;
     };
-  }, [isClient]);
+  }, [isClient, reloadKey]);
 
   function triggerReload() {
     setReloadKey((prev) => prev + 1);
@@ -394,6 +418,7 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
         limit: "100",
         stage: stageFilter,
         status: statusFilter,
+        governorate: governorateFilter,
         sort: sortOrder,
       });
       if (debouncedSearch) {
@@ -457,11 +482,15 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
     );
   }
 
+  const linkedGovernoratesCount = governorates.filter(
+    (g) => Boolean(g.inviteUrl.trim()) && g.isActive,
+  ).length;
+
   const navItems: {
     id: AdminTab;
     label: string;
     icon: typeof LayoutDashboard;
-    badge?: number;
+    badge?: string | number;
   }[] = [
     { id: "overview", label: "نظرة عامة وتقارير", icon: LayoutDashboard },
     {
@@ -469,6 +498,15 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
       label: "إدارة الأعضاء",
       icon: Users,
       badge: summary?.newCount,
+    },
+    {
+      id: "governorates",
+      label: "جروبات المحافظات",
+      icon: MapPin,
+      badge:
+        governorates.length > 0
+          ? `${linkedGovernoratesCount}/${governorates.length}`
+          : undefined,
     },
     { id: "settings", label: "إعدادات المجتمع", icon: Settings },
   ];
@@ -482,6 +520,10 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
       members: {
         title: "دليل وإدارة الأعضاء",
         subtitle: "بحث، فلترة، ملاحظات الإدارة، والقرارات الفردية والجماعية",
+      },
+      governorates: {
+        title: "إدارة جروبات المحافظات",
+        subtitle: "ربط روابط دعوة الواتساب الخاصة بكل محافظة لفرز المنضمين تلقائياً",
       },
       settings: {
         title: "إعدادات المجتمع والانضمام",
@@ -536,7 +578,9 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
                   <Icon className="h-4 w-4" aria-hidden="true" />
                   <span>{item.label}</span>
                 </span>
-                {typeof item.badge === "number" && item.badge > 0 && (
+                {(typeof item.badge === "number"
+                  ? item.badge > 0
+                  : Boolean(item.badge)) && (
                   <span
                     className={`rounded-full px-2 py-0.5 font-latin text-[11px] font-bold ${
                       active
@@ -693,6 +737,13 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
                 setPage(1);
                 setActiveTab("members");
               }}
+              onOpenMembersGovernorate={(govCode) => {
+                setGovernorateFilter(govCode);
+                setStatusFilter("all");
+                setStageFilter("all");
+                setPage(1);
+                setActiveTab("members");
+              }}
               onSelectMember={(member) => setDrawerMember(member)}
               onQuickApprove={(memberId) =>
                 void handleStatusChange(memberId, "approved")
@@ -752,6 +803,24 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
                       <option value="new">جديد</option>
                       <option value="approved">مقبول</option>
                       <option value="rejected">مرفوض</option>
+                    </select>
+
+                    <select
+                      aria-label="فلترة حسب المحافظة"
+                      value={governorateFilter}
+                      onChange={(event) => {
+                        setGovernorateFilter(event.target.value);
+                        setPage(1);
+                      }}
+                      className="rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none sm:text-sm"
+                    >
+                      <option value="all">كل المحافظات</option>
+                      <option value="unspecified">غير محدد</option>
+                      {governorates.map((g) => (
+                        <option key={g.code} value={g.code}>
+                          {g.nameAr} ({g.membersCount})
+                        </option>
+                      ))}
                     </select>
 
                     <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
@@ -879,6 +948,7 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
                               العضو والمشروع
                             </th>
                             <th className="px-4 py-3.5 font-medium">التواصل</th>
+                            <th className="px-4 py-3.5 font-medium">المحافظة</th>
                             <th className="px-4 py-3.5 font-medium">المرحلة</th>
                             <th className="px-4 py-3.5 font-medium">الحالة</th>
                             <th className="px-4 py-3.5 font-medium">التاريخ</th>
@@ -975,6 +1045,23 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
                                 </td>
 
                                 <td className="px-4 py-4 align-top">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setGovernorateFilter(member.governorate);
+                                      setPage(1);
+                                    }}
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#FDC903]/25 bg-[#FDC903]/[0.08] px-2.5 py-1 text-xs font-medium text-[#FFD93D] transition-colors hover:border-[#FDC903]/50"
+                                  >
+                                    <MapPin
+                                      className="h-3 w-3"
+                                      aria-hidden="true"
+                                    />
+                                    <span>{member.governorateName}</span>
+                                  </button>
+                                </td>
+
+                                <td className="px-4 py-4 align-top">
                                   <span className="inline-flex rounded-lg border border-white/12 bg-[#020D2B] px-2.5 py-1 text-xs text-slate-200">
                                     {STAGE_LABELS[member.stage]}
                                   </span>
@@ -1061,6 +1148,7 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
                                     {member.fullName}
                                   </button>
                                   <p className="mt-0.5 text-xs text-slate-400">
+                                    {member.governorateName} •{" "}
                                     {STAGE_LABELS[member.stage]}
                                   </p>
                                 </div>
@@ -1162,6 +1250,21 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
             </>
           )}
 
+          {activeTab === "governorates" && (
+            <GovernoratesSection
+              key={governorates.length > 0 ? "gov-loaded" : "gov-loading"}
+              governorates={governorates}
+              onGovernoratesUpdated={(next) => setGovernorates(next)}
+              onFilterMembersByGovernorate={(govCode) => {
+                setGovernorateFilter(govCode);
+                setStatusFilter("all");
+                setStageFilter("all");
+                setPage(1);
+                setActiveTab("members");
+              }}
+            />
+          )}
+
           {activeTab === "settings" && (
             <SettingsSection
               key={settings ? "loaded" : "loading"}
@@ -1177,6 +1280,7 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
           key={drawerMember.id}
           member={drawerMember}
           settings={settings}
+          governorates={governorates}
           onClose={() => setDrawerMember(null)}
           onUpdated={(updated) => {
             setDrawerMember(updated);

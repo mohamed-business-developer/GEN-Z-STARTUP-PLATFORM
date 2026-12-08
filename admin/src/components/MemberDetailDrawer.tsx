@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Loader2,
+  MapPin,
   MessageCircle,
   Save,
   Trash2,
@@ -14,6 +15,7 @@ import {
   buildWhatsAppUrl,
   type CommunityMember,
   type CommunitySettings,
+  type GovernorateGroup,
   type MemberStatus,
   type ProjectStage,
 } from "@/lib/backend";
@@ -33,15 +35,30 @@ const STATUS_OPTIONS: { value: MemberStatus; label: string }[] = [
 function buildPersonalizedWhatsAppUrl(
   member: CommunityMember,
   settings: CommunitySettings | null,
+  governorates?: GovernorateGroup[],
 ): string | null {
   const firstName = member.fullName.split(" ")[0] || member.fullName;
   const template =
     settings?.welcomeMessageTemplate ||
     "أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.";
   let message = template.replaceAll("{name}", firstName);
-  if (settings?.effectiveInviteUrl) {
-    message += `\nرابط الانضمام للجروب: ${settings.effectiveInviteUrl}`;
+
+  const matchedGroup = governorates?.find(
+    (g) =>
+      g.code === member.governorate &&
+      g.isActive &&
+      Boolean(g.inviteUrl.trim()),
+  );
+  const groupUrl =
+    matchedGroup?.inviteUrl.trim() || settings?.effectiveInviteUrl || "";
+
+  if (groupUrl) {
+    const label = matchedGroup
+      ? `جروب ${member.governorateName}`
+      : "جروب المجتمع";
+    message += `\nرابط الانضمام لـ${label}: ${groupUrl}`;
   }
+
   return buildWhatsAppUrl(member.whatsapp, message);
 }
 
@@ -59,12 +76,14 @@ function formatArabicDate(iso: string): string {
 export function MemberDetailDrawer({
   member,
   settings,
+  governorates,
   onClose,
   onUpdated,
   onDelete,
 }: {
   member: CommunityMember;
   settings: CommunitySettings | null;
+  governorates?: GovernorateGroup[];
   onClose: () => void;
   onUpdated: (member: CommunityMember) => void;
   onDelete: (memberId: string) => Promise<void>;
@@ -170,6 +189,14 @@ export function MemberDetailDrawer({
             </div>
 
             <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-400">المحافظة</span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#FDC903]/30 bg-[#FDC903]/10 px-2.5 py-0.5 text-xs font-medium text-[#FDC903]">
+                <MapPin className="h-3 w-3" aria-hidden="true" />
+                <span>{member.governorateName}</span>
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-400">رقم الواتساب</span>
               <span dir="ltr" className="font-latin text-xs text-slate-100">
                 {member.whatsapp}
@@ -177,7 +204,11 @@ export function MemberDetailDrawer({
             </div>
 
             {(() => {
-              const waUrl = buildPersonalizedWhatsAppUrl(member, settings);
+              const waUrl = buildPersonalizedWhatsAppUrl(
+                member,
+                settings,
+                governorates,
+              );
               return waUrl ? (
                 <a
                   href={waUrl}

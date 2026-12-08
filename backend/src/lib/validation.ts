@@ -3,6 +3,7 @@ import {
   type CountryCode,
 } from "libphonenumber-js/min";
 import { z } from "zod";
+import { GOVERNORATE_CODES } from "./governorates.js";
 
 export const PROJECT_STAGES = ["idea", "mvp", "live"] as const;
 export const MEMBER_STATUSES = ["new", "approved", "rejected"] as const;
@@ -77,6 +78,9 @@ export const registerSchema = z
       ),
     countryCode: z.string().trim().max(8).optional().default("EG"),
     whatsapp: z.string({ required_error: "رقم الواتساب مطلوب." }),
+    governorate: z.enum(GOVERNORATE_CODES, {
+      errorMap: () => ({ message: "من فضلك اختر محافظتك الحالية." }),
+    }),
     stage: z.enum(PROJECT_STAGES, {
       errorMap: () => ({ message: "اختر مرحلة مشروعك الحالية." }),
     }),
@@ -106,6 +110,7 @@ export const registerSchema = z
       fullName: data.fullName,
       email: data.email,
       whatsapp: normalized,
+      governorate: data.governorate,
       stage: data.stage,
       projectBrief: data.projectBrief,
     };
@@ -135,6 +140,10 @@ export const memberQuerySchema = z.object({
     .default("all"),
   status: z
     .enum(["all", ...MEMBER_STATUSES])
+    .optional()
+    .default("all"),
+  governorate: z
+    .enum(["all", "unspecified", ...GOVERNORATE_CODES])
     .optional()
     .default("all"),
   sort: z.enum(MEMBER_SORTS).optional().default("newest"),
@@ -207,6 +216,36 @@ export const updateSettingsSchema = z.object({
       (v) => !v || (EMAIL_PATTERN.test(v) && v.length <= 120),
       "اكتب بريد إلكتروني صحيح لاستلام الإشعارات.",
     ),
+});
+
+export const updateGovernoratesSchema = z.object({
+  governorates: z
+    .array(
+      z.object({
+        code: z.enum(GOVERNORATE_CODES),
+        inviteUrl: z
+          .string()
+          .trim()
+          .max(500, "رابط الجروب طويل جداً.")
+          .refine(
+            (v) => {
+              if (!v) return true;
+              try {
+                const parsed = new URL(v);
+                return (
+                  parsed.protocol === "https:" || parsed.protocol === "http:"
+                );
+              } catch {
+                return false;
+              }
+            },
+            { message: "رابط جروب الواتساب يجب أن يبدأ بـ https:// أو http://." },
+          ),
+        isActive: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(30),
 });
 
 export const uuidParamSchema = z.string().uuid("معرّف العضو غير صالح.");

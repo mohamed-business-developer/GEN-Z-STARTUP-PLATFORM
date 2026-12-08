@@ -1,14 +1,20 @@
 import { Router } from "express";
+import {
+  getGovernorateGroupsWithCounts,
+  updateGovernorateGroups,
+} from "../db/governorates.js";
 import { getPool } from "../db/pool.js";
 import {
   getCommunitySettings,
   updateCommunitySettings,
 } from "../db/settings.js";
+import { getGovernorateNameAr } from "../lib/governorates.js";
 import {
   bulkIdsSchema,
   bulkStatusSchema,
   type MemberSort,
   memberQuerySchema,
+  updateGovernoratesSchema,
   updateMemberSchema,
   updateSettingsSchema,
   updateStatusSchema,
@@ -25,6 +31,7 @@ interface MemberRow {
   full_name: string;
   email: string;
   whatsapp: string;
+  governorate: string;
   stage: "idea" | "mvp" | "live";
   project_brief: string;
   admin_notes: string;
@@ -40,14 +47,17 @@ const ORDER_BY_CLAUSE: Record<MemberSort, string> = {
 };
 
 const MEMBER_SELECT_COLUMNS =
-  "id, full_name, email, whatsapp, stage, project_brief, admin_notes, status, created_at, updated_at";
+  "id, full_name, email, whatsapp, governorate, stage, project_brief, admin_notes, status, created_at, updated_at";
 
 function serializeMember(row: MemberRow) {
+  const govCode = row.governorate || "unspecified";
   return {
     id: row.id,
     fullName: row.full_name,
     email: row.email,
     whatsapp: row.whatsapp,
+    governorate: govCode,
+    governorateName: getGovernorateNameAr(govCode),
     stage: row.stage,
     projectBrief: row.project_brief,
     adminNotes: row.admin_notes ?? "",
@@ -68,7 +78,7 @@ adminRouter.get("/members", async (req, res, next) => {
       return;
     }
 
-    const { search, stage, status, sort, page, limit } = parsed.data;
+    const { search, stage, status, governorate, sort, page, limit } = parsed.data;
     const conditions: string[] = [];
     const params: unknown[] = [];
 
@@ -80,6 +90,11 @@ adminRouter.get("/members", async (req, res, next) => {
     if (status !== "all") {
       params.push(status);
       conditions.push(`status = $${params.length}`);
+    }
+
+    if (governorate !== "all") {
+      params.push(governorate);
+      conditions.push(`governorate = $${params.length}`);
     }
 
     if (search) {
@@ -97,7 +112,12 @@ adminRouter.get("/members", async (req, res, next) => {
 
     const pool = getPool();
 
-    const [rowsResult, filteredCountResult, summaryResult] = await Promise.all([
+    const [
+      rowsResult,
+      filteredCountResult,
+      summaryResult,
+      governorateBreakdownResult,
+    ] = await Promise.all([
       pool.query<MemberRow>(
         `SELECT ${MEMBER_SELECT_COLUMNS}
          FROM members
@@ -131,6 +151,16 @@ adminRouter.get("/members", async (req, res, next) => {
           COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::text AS last_7_days
         FROM members
       `),
+      pool.query<{
+        governorate: string;
+        count: string;
+      }>(`
+        SELECT governorate, COUNT(*)::text AS count
+        FROM members
+        GROUP BY governorate
+        ORDER BY COUNT(*) DESC, governorate ASC
+        LIMIT 8
+      `),
     ]);
 
     const total = Number(filteredCountResult.rows[0]?.total ?? 0);
@@ -161,6 +191,11 @@ adminRouter.get("/members", async (req, res, next) => {
           mvp: Number(stats?.mvp_count ?? 0),
           live: Number(stats?.live_count ?? 0),
         },
+        byGovernorate: governorateBreakdownResult.rows.map((item) => ({
+          code: item.governorate,
+          nameAr: getGovernorateNameAr(item.governorate),
+          count: Number(item.count ?? 0),
+        })),
       },
     });
   } catch (error) {
@@ -352,6 +387,34 @@ adminRouter.put("/settings", async (req, res, next) => {
 
     const settings = await updateCommunitySettings(parsed.data);
     res.json({ ok: true, settings });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.get("/governorates", async (_req, res, next) => {
+  try {
+    const governorates = await getGovernorateGroupsWithCounts();
+    res.json({ ok: true, governorates });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.put("/governorates", async (req, res, next) => {
+  try {
+    const parsed = updateGovernoratesSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        message:
+          parsed.error.issues[0]?.message ?? "بيانات المحافظات غير صالحة.",
+      });
+      return;
+    }
+
+    const governorates = await updateGovernorateGroups(parsed.data.governorates);
+    res.json({ ok: true, governorates });
   } catch (error) {
     next(error);
   }

@@ -1,5 +1,6 @@
 import { waitUntil } from "@vercel/functions";
 import { Router } from "express";
+import { resolveGovernorateInvite } from "../db/governorates.js";
 import { getPool } from "../db/pool.js";
 import { getCommunitySettings } from "../db/settings.js";
 import { sendNewMemberNotificationEmail } from "../lib/mailer.js";
@@ -91,7 +92,8 @@ publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
       return;
     }
 
-    const { fullName, email, whatsapp, stage, projectBrief } = parsed.data;
+    const { fullName, email, whatsapp, governorate, stage, projectBrief } =
+      parsed.data;
     const pool = getPool();
 
     const existing = await pool.query<{ id: string }>(
@@ -110,28 +112,36 @@ publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
       return;
     }
 
-    const inserted = await pool.query<{
-      id: string;
-      full_name: string;
-      stage: "idea" | "mvp" | "live";
-      status: string;
-      created_at: string;
-    }>(
-      `INSERT INTO members (full_name, email, whatsapp, stage, project_brief)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, full_name, stage, status, created_at`,
-      [fullName, email, whatsapp, stage, projectBrief],
-    );
+    const [inserted, govInvite] = await Promise.all([
+      pool.query<{
+        id: string;
+        full_name: string;
+        governorate: string;
+        stage: "idea" | "mvp" | "live";
+        status: string;
+        created_at: string;
+      }>(
+        `INSERT INTO members (full_name, email, whatsapp, governorate, stage, project_brief)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, full_name, governorate, stage, status, created_at`,
+        [fullName, email, whatsapp, governorate, stage, projectBrief],
+      ),
+      resolveGovernorateInvite(governorate),
+    ]);
 
     const member = inserted.rows[0];
+    const finalInviteUrl = govInvite.inviteUrl ?? settings.effectiveInviteUrl;
 
     res.status(201).json({
       ok: true,
       memberId: member.id,
       memberName: member.full_name,
+      governorate: member.governorate,
+      governorateName: govInvite.governorateName,
       platform: settings.communityPlatform,
-      inviteUrl: settings.effectiveInviteUrl,
-      inviteConfigured: Boolean(settings.effectiveInviteUrl),
+      inviteUrl: finalInviteUrl,
+      inviteConfigured: Boolean(finalInviteUrl),
+      inviteMatchedGovernorate: govInvite.matchedGovernorate,
     });
 
     if (
@@ -145,6 +155,7 @@ publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
           fullName: member.full_name,
           email,
           whatsapp,
+          governorateName: govInvite.governorateName,
           stage: member.stage,
           projectBrief,
           createdAt: member.created_at,

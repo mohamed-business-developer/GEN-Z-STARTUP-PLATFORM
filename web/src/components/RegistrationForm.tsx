@@ -7,12 +7,15 @@ import {
   ChevronDown,
   ExternalLink,
   Loader2,
+  MapPin,
   MessageCircle,
   Sparkles,
 } from "lucide-react";
 import { ScrollReveal } from "@/components/ScrollReveal";
 import {
+  EGYPT_GOVERNORATES,
   getPhoneCountryOption,
+  type GovernorateCode,
   MAX_BRIEF_LENGTH,
   parseWhatsappNumber,
   PHONE_COUNTRIES,
@@ -28,21 +31,25 @@ interface FormState {
   fullName: string;
   email: string;
   whatsapp: string;
+  governorate: GovernorateCode | "";
   stage: ProjectStage;
   projectBrief: string;
 }
 
 interface SuccessResult {
   memberName: string;
+  governorateName: string;
   platform: "whatsapp" | "discord";
   inviteUrl: string | null;
   inviteConfigured: boolean;
+  inviteMatchedGovernorate: boolean;
 }
 
 const INITIAL_FORM_STATE: FormState = {
   fullName: "",
   email: "",
   whatsapp: "",
+  governorate: "",
   stage: "idea",
   projectBrief: "",
 };
@@ -75,6 +82,7 @@ export function RegistrationForm() {
       "fullName",
       "email",
       "whatsapp",
+      "governorate",
       "stage",
       "projectBrief",
     ];
@@ -137,6 +145,10 @@ export function RegistrationForm() {
       fullName: String(domData.get("fullName") ?? form.fullName),
       email: String(domData.get("email") ?? form.email),
       whatsapp: String(domData.get("whatsapp") ?? form.whatsapp),
+      governorate:
+        (String(domData.get("governorate") ?? form.governorate) as
+          | GovernorateCode
+          | "") || form.governorate,
       stage:
         (String(domData.get("stage") ?? form.stage) as ProjectStage) ||
         form.stage,
@@ -176,9 +188,11 @@ export function RegistrationForm() {
         message?: string;
         errors?: RegistrationErrors;
         memberName?: string;
+        governorateName?: string;
         platform?: "whatsapp" | "discord";
         inviteUrl?: string | null;
         inviteConfigured?: boolean;
+        inviteMatchedGovernorate?: boolean;
       };
 
       if (!response.ok || !data.ok) {
@@ -195,12 +209,20 @@ export function RegistrationForm() {
       const safeInviteUrl = isSafeHttpUrl(data.inviteUrl)
         ? data.inviteUrl
         : null;
+      const fallbackGovName =
+        EGYPT_GOVERNORATES.find(
+          (item) => item.code === validation.data.governorate,
+        )?.nameAr ?? "محافظتك";
 
       setSuccess({
         memberName: data.memberName ?? validation.data.fullName,
+        governorateName: data.governorateName ?? fallbackGovName,
         platform: data.platform === "discord" ? "discord" : "whatsapp",
         inviteUrl: safeInviteUrl,
         inviteConfigured: Boolean(data.inviteConfigured && safeInviteUrl),
+        inviteMatchedGovernorate: Boolean(
+          data.inviteMatchedGovernorate && safeInviteUrl,
+        ),
       });
       setCountdown(REDIRECT_DELAY_SECONDS);
       setAutoRedirectEnabled(true);
@@ -275,14 +297,37 @@ export function RegistrationForm() {
                 {success.inviteUrl ? (
                   <>
                     <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-slate-300 sm:text-base">
-                      تم تسجيل بياناتك بنجاح. تقدر تدخل جروب{" "}
-                      <span
-                        dir="ltr"
-                        className="font-latin font-semibold text-white"
-                      >
-                        {platformLabel}
-                      </span>{" "}
-                      الخاص بالمجتمع مباشرة من الزر اللي تحت.
+                      {success.inviteMatchedGovernorate ? (
+                        <>
+                          تم تسجيل بياناتك بنجاح! تقدر تدخل جروب محافظة{" "}
+                          <span className="font-bold text-[#FDC903]">
+                            {success.governorateName}
+                          </span>{" "}
+                          على{" "}
+                          <span
+                            dir="ltr"
+                            className="font-latin font-semibold text-white"
+                          >
+                            {platformLabel}
+                          </span>{" "}
+                          مباشرة من الزر اللي تحت.
+                        </>
+                      ) : (
+                        <>
+                          تم تسجيل بياناتك بنجاح. تقدر تدخل جروب{" "}
+                          <span
+                            dir="ltr"
+                            className="font-latin font-semibold text-white"
+                          >
+                            {platformLabel}
+                          </span>{" "}
+                          الرئيسي للمجتمع دلوقتي لحين ربط جروب{" "}
+                          <span className="font-semibold text-[#FDC903]">
+                            {success.governorateName}
+                          </span>
+                          .
+                        </>
+                      )}
                     </p>
 
                     <div className="mt-6 flex flex-col items-center gap-3 sm:mt-7">
@@ -293,7 +338,11 @@ export function RegistrationForm() {
                         className="inline-flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-xl bg-[#FDC903] px-5 py-3.5 text-base font-bold text-[#000B27] shadow-[0_0_32px_rgba(253,201,3,0.34)] transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-[#FFD93D] active:scale-[0.98] sm:w-auto sm:min-w-[280px] sm:px-6 sm:py-4"
                       >
                         <MessageCircle className="h-5 w-5" aria-hidden="true" />
-                        <span>ادخل جروب {platformLabel} دلوقتي</span>
+                        <span>
+                          {success.inviteMatchedGovernorate
+                            ? `ادخل جروب ${success.governorateName} دلوقتي`
+                            : `ادخل جروب ${platformLabel} دلوقتي`}
+                        </span>
                         <ExternalLink className="h-4 w-4" aria-hidden="true" />
                       </a>
 
@@ -337,8 +386,11 @@ export function RegistrationForm() {
                       >
                         Gen Z Startup
                       </span>{" "}
-                      هيتواصل معاك ويبعتلك رابط الانضمام للجروب على الواتساب
-                      قريباً.
+                      هيتواصل معاك ويبعتلك رابط جروب محافظة{" "}
+                      <span className="font-semibold text-[#FDC903]">
+                        {success.governorateName}
+                      </span>{" "}
+                      على الواتساب قريباً.
                     </p>
                   </div>
                 )}
@@ -580,6 +632,72 @@ export function RegistrationForm() {
                         </p>
                       )}
                     </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="governorate"
+                      className="mb-1.5 block text-sm font-medium text-slate-100 sm:mb-2"
+                    >
+                      المحافظة (لتوجيهك لجروب محافظتك مباشرة){" "}
+                      <span className="text-[#FDC903]">*</span>
+                    </label>
+                    <div className="relative">
+                      <MapPin
+                        className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#FDC903]"
+                        aria-hidden="true"
+                      />
+                      <select
+                        id="governorate"
+                        name="governorate"
+                        suppressHydrationWarning
+                        required
+                        value={form.governorate}
+                        onChange={(event) =>
+                          updateField(
+                            "governorate",
+                            event.target.value as GovernorateCode | "",
+                          )
+                        }
+                        aria-invalid={Boolean(errors.governorate)}
+                        aria-describedby={
+                          errors.governorate ? "governorate-error" : undefined
+                        }
+                        className={`min-h-[48px] w-full cursor-pointer appearance-none rounded-xl border bg-[#020D2B] py-3 pr-10 pl-10 text-base transition-colors focus:border-[#FDC903] focus:outline-none focus:ring-2 focus:ring-[#FDC903]/25 sm:text-sm ${
+                          form.governorate ? "text-white" : "text-slate-400"
+                        } ${
+                          errors.governorate
+                            ? "border-rose-500/60"
+                            : "border-white/12"
+                        }`}
+                      >
+                        <option value="" className="bg-[#04143D] text-slate-400">
+                          -- اختر محافظتك الحالية --
+                        </option>
+                        {EGYPT_GOVERNORATES.map((gov) => (
+                          <option
+                            key={gov.code}
+                            value={gov.code}
+                            className="bg-[#04143D] text-white"
+                          >
+                            {gov.nameAr}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    {errors.governorate && (
+                      <p
+                        id="governorate-error"
+                        role="alert"
+                        className="animate-error-in mt-1.5 text-xs text-rose-400"
+                      >
+                        {errors.governorate}
+                      </p>
+                    )}
                   </div>
 
                   <fieldset>

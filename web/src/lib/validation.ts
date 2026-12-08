@@ -63,10 +63,48 @@ const COUNTRY_BY_CODE = new Map<string, PhoneCountryOption>(
   PHONE_COUNTRIES.map((country) => [country.code, country]),
 );
 
+export const EGYPT_GOVERNORATES = [
+  { code: "cairo", nameAr: "القاهرة" },
+  { code: "giza", nameAr: "الجيزة" },
+  { code: "alexandria", nameAr: "الإسكندرية" },
+  { code: "qalyubia", nameAr: "القليوبية" },
+  { code: "sharqia", nameAr: "الشرقية" },
+  { code: "dakahlia", nameAr: "الدقهلية" },
+  { code: "gharbia", nameAr: "الغربية" },
+  { code: "monufia", nameAr: "المنوفية" },
+  { code: "beheira", nameAr: "البحيرة" },
+  { code: "kafr_el_sheikh", nameAr: "كفر الشيخ" },
+  { code: "damietta", nameAr: "دمياط" },
+  { code: "port_said", nameAr: "بورسعيد" },
+  { code: "ismailia", nameAr: "الإسماعيلية" },
+  { code: "suez", nameAr: "السويس" },
+  { code: "faiyum", nameAr: "الفيوم" },
+  { code: "beni_suef", nameAr: "بني سويف" },
+  { code: "minya", nameAr: "المنيا" },
+  { code: "asyut", nameAr: "أسيوط" },
+  { code: "sohag", nameAr: "سوهاج" },
+  { code: "qena", nameAr: "قنا" },
+  { code: "luxor", nameAr: "الأقصر" },
+  { code: "aswan", nameAr: "أسوان" },
+  { code: "red_sea", nameAr: "البحر الأحمر" },
+  { code: "matrouh", nameAr: "مطروح" },
+  { code: "new_valley", nameAr: "الوادي الجديد" },
+  { code: "north_sinai", nameAr: "شمال سيناء" },
+  { code: "south_sinai", nameAr: "جنوب سيناء" },
+  { code: "abroad", nameAr: "خارج مصر / دولي" },
+] as const;
+
+export type GovernorateCode = (typeof EGYPT_GOVERNORATES)[number]["code"];
+
+const VALID_GOVERNORATES = new Set<string>(
+  EGYPT_GOVERNORATES.map((item) => item.code),
+);
+
 export interface RegistrationInput {
   fullName: string;
   email: string;
   whatsapp: string;
+  governorate: GovernorateCode;
   stage: ProjectStage;
   projectBrief: string;
 }
@@ -215,6 +253,8 @@ export function validateRegistration(raw: unknown): ValidationResult {
   const rawWhatsapp =
     typeof record.whatsapp === "string" ? record.whatsapp : "";
   const parsedWhatsapp = parseWhatsappNumber(rawWhatsapp, countryCode);
+  const governorate =
+    typeof record.governorate === "string" ? record.governorate.trim() : "";
   const stage = typeof record.stage === "string" ? record.stage.trim() : "";
   const projectBrief =
     typeof record.projectBrief === "string"
@@ -239,6 +279,10 @@ export function validateRegistration(raw: unknown): ValidationResult {
     errors.whatsapp = parsedWhatsapp.error;
   }
 
+  if (!VALID_GOVERNORATES.has(governorate)) {
+    errors.governorate = "من فضلك اختر محافظتك الحالية.";
+  }
+
   if (!VALID_STAGES.has(stage)) {
     errors.stage = "اختر مرحلة مشروعك الحالية.";
   }
@@ -257,6 +301,7 @@ export function validateRegistration(raw: unknown): ValidationResult {
       fullName,
       email,
       whatsapp: parsedWhatsapp.e164,
+      governorate: governorate as GovernorateCode,
       stage: stage as ProjectStage,
       projectBrief,
     },

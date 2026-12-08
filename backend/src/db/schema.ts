@@ -1,3 +1,4 @@
+import { EGYPT_GOVERNORATES } from "../lib/governorates.js";
 import { getPool } from "./pool.js";
 
 export const SCHEMA_SQL = `
@@ -17,6 +18,7 @@ CREATE TABLE IF NOT EXISTS members (
   full_name TEXT NOT NULL,
   email TEXT NOT NULL,
   whatsapp TEXT NOT NULL,
+  governorate TEXT NOT NULL DEFAULT 'unspecified',
   stage TEXT NOT NULL CHECK (stage IN ('idea', 'mvp', 'live')),
   project_brief TEXT NOT NULL DEFAULT '',
   admin_notes TEXT NOT NULL DEFAULT '',
@@ -27,6 +29,9 @@ CREATE TABLE IF NOT EXISTS members (
 
 ALTER TABLE members
   ADD COLUMN IF NOT EXISTS admin_notes TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE members
+  ADD COLUMN IF NOT EXISTS governorate TEXT NOT NULL DEFAULT 'unspecified';
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_members_email_lower_unique
   ON members (LOWER(email));
@@ -39,6 +44,9 @@ CREATE INDEX IF NOT EXISTS idx_members_stage
 
 CREATE INDEX IF NOT EXISTS idx_members_status
   ON members (status);
+
+CREATE INDEX IF NOT EXISTS idx_members_governorate
+  ON members (governorate);
 
 CREATE TABLE IF NOT EXISTS community_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
@@ -59,8 +67,31 @@ ALTER TABLE community_settings
 
 INSERT INTO community_settings (id) VALUES (1)
 ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS governorate_groups (
+  code TEXT PRIMARY KEY,
+  name_ar TEXT NOT NULL,
+  invite_url TEXT NOT NULL DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export async function ensureSchema(): Promise<void> {
-  await getPool().query(SCHEMA_SQL);
+  const pool = getPool();
+  await pool.query(SCHEMA_SQL);
+
+  const codes = EGYPT_GOVERNORATES.map((item) => item.code);
+  const names = EGYPT_GOVERNORATES.map((item) => item.nameAr);
+  const sortOrders = EGYPT_GOVERNORATES.map((item) => item.sortOrder);
+
+  await pool.query(
+    `INSERT INTO governorate_groups (code, name_ar, sort_order)
+     SELECT * FROM UNNEST($1::text[], $2::text[], $3::int[])
+     ON CONFLICT (code) DO UPDATE SET
+       name_ar = EXCLUDED.name_ar,
+       sort_order = EXCLUDED.sort_order`,
+    [codes, names, sortOrders],
+  );
 }

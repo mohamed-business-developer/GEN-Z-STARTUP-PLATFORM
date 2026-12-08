@@ -6,6 +6,7 @@ export interface NewMemberEmailPayload {
   fullName: string;
   email: string;
   whatsapp: string;
+  governorateName?: string;
   stage: "idea" | "mvp" | "live";
   projectBrief: string;
   createdAt?: string;
@@ -96,18 +97,20 @@ export function buildNotificationEmail(payload: NewMemberEmailPayload): {
 } {
   const stageLabel = STAGE_LABELS[payload.stage];
   const stageStyle = STAGE_BADGE_STYLES[payload.stage];
+  const governorateLabel = payload.governorateName?.trim() || "غير محدد";
   const briefText = payload.projectBrief.trim() || "لم يضف نبذة بعد.";
   const whatsappUrl = buildWhatsAppUrl(payload.whatsapp);
   const adminUrl = getSafeAdminPanelUrl();
   const timestamp = formatCairoTimestamp(payload.createdAt);
 
-  const subject = `طلب انضمام جديد: ${payload.fullName} (${stageLabel})`;
-  const preheader = `${payload.fullName} — ${stageLabel} · واتساب: ${payload.whatsapp}`;
+  const subject = `طلب انضمام جديد: ${payload.fullName} — ${governorateLabel} (${stageLabel})`;
+  const preheader = `${payload.fullName} (${governorateLabel}) — ${stageLabel} · واتساب: ${payload.whatsapp}`;
 
   const text = [
     "طلب انضمام جديد لمجتمع Gen Z Startup",
     "----------------------------------------",
     `الاسم: ${payload.fullName}`,
+    `المحافظة: ${governorateLabel}`,
     `البريد الإلكتروني: ${payload.email}`,
     `الواتساب: ${payload.whatsapp}`,
     `مرحلة المشروع: ${stageLabel}`,
@@ -232,8 +235,11 @@ export function buildNotificationEmail(payload: NewMemberEmailPayload): {
                         ${escapeHtml(payload.fullName)}
                       </div>
                       <div style="margin-top:10px;">
-                        <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:${stageStyle.bg};border:1px solid ${stageStyle.border};color:${stageStyle.color};font-size:12px;font-weight:700;">
+                        <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:${stageStyle.bg};border:1px solid ${stageStyle.border};color:${stageStyle.color};font-size:12px;font-weight:700;margin-left:6px;">
                           ${escapeHtml(stageLabel)}
+                        </span>
+                        <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:#1A2444;border:1px solid #4A3E10;color:#FDC903;font-size:12px;font-weight:700;">
+                          ${escapeHtml(governorateLabel)}
                         </span>
                       </div>
                     </td>

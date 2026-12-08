@@ -17,12 +17,24 @@ export interface CommunityMember {
   fullName: string;
   email: string;
   whatsapp: string;
+  governorate: string;
+  governorateName: string;
   stage: ProjectStage;
   projectBrief: string;
   adminNotes: string;
   status: MemberStatus;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface GovernorateGroup {
+  code: string;
+  nameAr: string;
+  inviteUrl: string;
+  isActive: boolean;
+  sortOrder: number;
+  membersCount: number;
+  updatedAt: string | null;
 }
 
 export interface MembersSummary {
@@ -37,6 +49,11 @@ export interface MembersSummary {
     mvp: number;
     live: number;
   };
+  byGovernorate?: Array<{
+    code: string;
+    nameAr: string;
+    count: number;
+  }>;
 }
 
 export interface MembersResponse {
