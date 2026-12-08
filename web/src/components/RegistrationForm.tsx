@@ -247,22 +247,22 @@ export function RegistrationForm() {
   const firstName = success?.memberName.split(" ")[0] ?? "";
 
   return (
-    <section id="register" className="section-defer py-10 sm:py-16">
-      <div className="mx-auto max-w-2xl px-4 sm:px-6">
+    <section id="register" className="section-defer py-8 sm:py-14 lg:py-16">
+      <div className="mx-auto max-w-2xl px-3.5 sm:px-6">
         <ScrollReveal>
-          <div className="relative overflow-hidden rounded-3xl border border-white/12 bg-[#04143D]/90 p-5 shadow-[0_28px_90px_rgba(0,0,0,0.55)] sm:p-8 lg:p-10">
+          <div className="relative overflow-hidden rounded-2xl border border-white/12 bg-[#04143D]/90 p-4 shadow-[0_28px_90px_rgba(0,0,0,0.55)] sm:rounded-3xl sm:p-8 lg:p-10">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-l from-transparent via-[#FDC903]/80 to-transparent"
             />
 
             {success ? (
-              <div className="animate-hero-rise py-4 text-center">
-                <div className="animate-pop-in mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#FDC903]/35 bg-[#FDC903]/15 text-[#FDC903] shadow-[0_0_36px_rgba(253,201,3,0.28)]">
-                  <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+              <div className="animate-hero-rise py-3 text-center sm:py-4">
+                <div className="animate-pop-in mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#FDC903]/35 bg-[#FDC903]/15 text-[#FDC903] shadow-[0_0_36px_rgba(253,201,3,0.28)] sm:mb-5 sm:h-16 sm:w-16">
+                  <CheckCircle2 className="h-7 w-7 sm:h-8 sm:w-8" aria-hidden="true" />
                 </div>
 
-                <h2 className="text-2xl font-bold text-white sm:text-3xl">
+                <h2 className="text-xl font-bold text-white sm:text-3xl">
                   أهلاً بيك يا {firstName} في{" "}
                   <span
                     dir="ltr"
@@ -285,12 +285,12 @@ export function RegistrationForm() {
                       الخاص بالمجتمع مباشرة من الزر اللي تحت.
                     </p>
 
-                    <div className="mt-7 flex flex-col items-center gap-3">
+                    <div className="mt-6 flex flex-col items-center gap-3 sm:mt-7">
                       <a
                         href={success.inviteUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#FDC903] px-6 py-4 text-base font-bold text-[#000B27] shadow-[0_0_32px_rgba(253,201,3,0.34)] transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-[#FFD93D] active:scale-[0.98] sm:w-auto sm:min-w-[280px]"
+                        className="inline-flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-xl bg-[#FDC903] px-5 py-3.5 text-base font-bold text-[#000B27] shadow-[0_0_32px_rgba(253,201,3,0.34)] transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-[#FFD93D] active:scale-[0.98] sm:w-auto sm:min-w-[280px] sm:px-6 sm:py-4"
                       >
                         <MessageCircle className="h-5 w-5" aria-hidden="true" />
                         <span>ادخل جروب {platformLabel} دلوقتي</span>
@@ -307,14 +307,14 @@ export function RegistrationForm() {
                               className="animate-countdown-bar h-full bg-[#FDC903]"
                             />
                           </div>
-                          <div className="flex items-center justify-center gap-3 text-xs text-slate-300">
+                          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-300">
                             <span>
                               جاري تحويلك تلقائياً خلال {countdown} ثوانٍ...
                             </span>
                             <button
                               type="button"
                               onClick={() => setAutoRedirectEnabled(false)}
-                              className="font-medium text-white underline underline-offset-4 hover:text-[#FDC903]"
+                              className="rounded-md px-1.5 py-1 font-medium text-white underline underline-offset-4 hover:text-[#FDC903]"
                             >
                               إلغاء التحويل التلقائي
                             </button>
@@ -346,14 +346,14 @@ export function RegistrationForm() {
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="mt-8 text-xs font-medium text-slate-400 transition-colors hover:text-[#FDC903]"
+                  className="mt-6 rounded-lg px-3 py-2 text-xs font-medium text-slate-400 transition-colors hover:text-[#FDC903] sm:mt-8"
                 >
                   تسجيل عضو آخر
                 </button>
               </div>
             ) : (
               <div>
-                <div className="mb-7 text-center sm:mb-8 sm:text-right">
+                <div className="mb-6 text-center sm:mb-8 sm:text-right">
                   <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-[#FDC903]/25 bg-[#FDC903]/10 px-3 py-1 text-xs font-medium text-[#FFD93D]">
                     <Sparkles
                       className="h-3.5 w-3.5 text-[#FDC903]"
@@ -361,19 +361,23 @@ export function RegistrationForm() {
                     />
                     <span>خطوة واحدة للانضمام</span>
                   </div>
-                  <h2 className="text-2xl font-bold text-white sm:text-3xl">
+                  <h2 className="text-xl font-bold leading-snug text-white sm:text-3xl">
                     سجّل بياناتك وادخل الجروب
                   </h2>
-                  <p className="mt-2 text-sm text-slate-300">
+                  <p className="mt-1.5 text-xs leading-6 text-slate-300 sm:mt-2 sm:text-sm">
                     املأ البيانات الأساسية دي وهتتحول فوراً لجروب المجتمع.
                   </p>
                 </div>
 
-                <form onSubmit={handleSubmit} noValidate className="space-y-5">
+                <form
+                  onSubmit={handleSubmit}
+                  noValidate
+                  className="space-y-4 sm:space-y-5"
+                >
                   <div>
                     <label
                       htmlFor="fullName"
-                      className="mb-2 block text-sm font-medium text-slate-100"
+                      className="mb-1.5 block text-sm font-medium text-slate-100 sm:mb-2"
                     >
                       الاسم الكامل <span className="text-[#FDC903]">*</span>
                     </label>
@@ -393,7 +397,7 @@ export function RegistrationForm() {
                       aria-describedby={
                         errors.fullName ? "fullName-error" : undefined
                       }
-                      className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-4 py-3 text-sm text-white placeholder:text-slate-400 transition-colors focus:border-[#FDC903] focus:outline-none focus:ring-2 focus:ring-[#FDC903]/25"
+                      className="min-h-[48px] w-full rounded-xl border border-white/12 bg-[#020D2B] px-3.5 py-3 text-base text-white placeholder:text-slate-400 transition-colors focus:border-[#FDC903] focus:outline-none focus:ring-2 focus:ring-[#FDC903]/25 sm:px-4 sm:text-sm"
                     />
                     {errors.fullName && (
                       <p
@@ -406,11 +410,11 @@ export function RegistrationForm() {
                     )}
                   </div>
 
-                  <div className="grid gap-5 sm:grid-cols-12">
-                    <div className="sm:col-span-5">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-5">
+                    <div className="min-w-0 md:col-span-5">
                       <label
                         htmlFor="email"
-                        className="mb-2 block text-sm font-medium text-slate-100"
+                        className="mb-1.5 block text-sm font-medium text-slate-100 sm:mb-2"
                       >
                         البريد الإلكتروني{" "}
                         <span className="text-[#FDC903]">*</span>
@@ -432,7 +436,7 @@ export function RegistrationForm() {
                         aria-describedby={
                           errors.email ? "email-error" : undefined
                         }
-                        className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-4 py-3 text-left text-sm text-white placeholder:text-slate-400 transition-colors focus:border-[#FDC903] focus:outline-none focus:ring-2 focus:ring-[#FDC903]/25"
+                        className="min-h-[48px] w-full rounded-xl border border-white/12 bg-[#020D2B] px-3.5 py-3 text-left font-latin text-base text-white placeholder:text-slate-400 transition-colors focus:border-[#FDC903] focus:outline-none focus:ring-2 focus:ring-[#FDC903]/25 sm:px-4 sm:text-sm"
                       />
                       {errors.email && (
                         <p
@@ -445,17 +449,17 @@ export function RegistrationForm() {
                       )}
                     </div>
 
-                    <div className="sm:col-span-7">
+                    <div className="min-w-0 md:col-span-7">
                       <label
                         htmlFor="whatsapp"
-                        className="mb-2 block text-sm font-medium text-slate-100"
+                        className="mb-1.5 block text-sm font-medium text-slate-100 sm:mb-2"
                       >
                         رقم الواتساب (بكود الدولة){" "}
                         <span className="text-[#FDC903]">*</span>
                       </label>
                       <div
                         dir="ltr"
-                        className={`flex items-stretch overflow-hidden rounded-xl border bg-[#020D2B] transition-colors focus-within:ring-2 ${
+                        className={`flex min-h-[48px] items-stretch overflow-hidden rounded-xl border bg-[#020D2B] transition-colors focus-within:ring-2 ${
                           errors.whatsapp
                             ? "border-rose-500/60 focus-within:border-rose-400 focus-within:ring-rose-500/20"
                             : phonePreview?.ok
@@ -463,8 +467,8 @@ export function RegistrationForm() {
                               : "border-white/12 focus-within:border-[#FDC903] focus-within:ring-[#FDC903]/25"
                         }`}
                       >
-                        <div className="relative flex shrink-0 items-center border-r border-white/10 bg-[#04143D]/70 px-3 text-sm text-white">
-                          <span className="pointer-events-none flex items-center gap-1.5 font-latin text-xs font-semibold sm:text-sm">
+                        <div className="relative flex shrink-0 items-center border-r border-white/10 bg-[#04143D]/70 px-2.5 text-white sm:px-3">
+                          <span className="pointer-events-none flex items-center gap-1 font-latin text-xs font-semibold sm:gap-1.5 sm:text-sm">
                             <span aria-hidden="true">
                               {selectedCountryMeta.flag}
                             </span>
@@ -494,7 +498,7 @@ export function RegistrationForm() {
                                 });
                               }
                             }}
-                            className="absolute inset-0 h-full w-full cursor-pointer bg-[#04143D] text-white opacity-0"
+                            className="absolute inset-0 h-full w-full cursor-pointer bg-[#04143D] text-base text-white opacity-0 sm:text-sm"
                           >
                             {PHONE_COUNTRIES.map((country) => (
                               <option
@@ -527,7 +531,7 @@ export function RegistrationForm() {
                           aria-describedby={
                             errors.whatsapp ? "whatsapp-error" : "whatsapp-hint"
                           }
-                          className="min-w-0 flex-1 bg-transparent px-3.5 py-3 text-left font-latin text-sm text-white placeholder:text-slate-400 focus:outline-none"
+                          className="min-w-0 flex-1 bg-transparent px-3 py-3 text-left font-latin text-base text-white placeholder:text-slate-400 focus:outline-none sm:px-3.5 sm:text-sm"
                         />
                       </div>
 
@@ -542,7 +546,7 @@ export function RegistrationForm() {
                       ) : phonePreview?.ok ? (
                         <p
                           id="whatsapp-hint"
-                          className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-400"
+                          className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-emerald-400"
                         >
                           <span>رقم واتساب صحيح ✓</span>
                           <span
@@ -579,17 +583,17 @@ export function RegistrationForm() {
                   </div>
 
                   <fieldset>
-                    <legend className="mb-2.5 block text-sm font-medium text-slate-100">
+                    <legend className="mb-2 block text-sm font-medium text-slate-100 sm:mb-2.5">
                       حالة المشروع الحالية{" "}
                       <span className="text-[#FDC903]">*</span>
                     </legend>
-                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                       {PROJECT_STAGES.map((stageOption) => {
                         const isSelected = form.stage === stageOption.value;
                         return (
                           <label
                             key={stageOption.value}
-                            className={`relative cursor-pointer overflow-hidden rounded-xl border p-3.5 transition-all duration-200 ${
+                            className={`relative flex min-h-[60px] cursor-pointer flex-col justify-between overflow-hidden rounded-xl border p-3.5 transition-all duration-200 sm:p-4 ${
                               isSelected
                                 ? "border-[#FDC903] bg-[#FDC903]/12 shadow-[inset_0_0_24px_rgba(253,201,3,0.12)]"
                                 : "border-white/12 bg-[#020D2B] hover:border-white/25"
@@ -622,7 +626,7 @@ export function RegistrationForm() {
                                 }`}
                               />
                             </div>
-                            <p className="mt-1 text-xs text-slate-300">
+                            <p className="mt-1 text-xs leading-5 text-slate-300">
                               {stageOption.hint}
                             </p>
                           </label>
@@ -637,7 +641,7 @@ export function RegistrationForm() {
                   </fieldset>
 
                   <div>
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="mb-1.5 flex items-start justify-between gap-2 sm:mb-2">
                       <label
                         htmlFor="projectBrief"
                         className="text-sm font-medium text-slate-100"
@@ -649,7 +653,7 @@ export function RegistrationForm() {
                       </label>
                       <span
                         dir="ltr"
-                        className="shrink-0 font-latin text-xs text-slate-400"
+                        className="shrink-0 pt-0.5 font-latin text-xs text-slate-400"
                       >
                         {form.projectBrief.length}/{MAX_BRIEF_LENGTH}
                       </span>
@@ -669,7 +673,7 @@ export function RegistrationForm() {
                       aria-describedby={
                         errors.projectBrief ? "projectBrief-error" : undefined
                       }
-                      className="w-full resize-none rounded-xl border border-white/12 bg-[#020D2B] px-4 py-3 text-sm leading-6 text-white placeholder:text-slate-400 transition-colors focus:border-[#FDC903] focus:outline-none focus:ring-2 focus:ring-[#FDC903]/25"
+                      className="w-full resize-none rounded-xl border border-white/12 bg-[#020D2B] px-3.5 py-3 text-base leading-6 text-white placeholder:text-slate-400 transition-colors focus:border-[#FDC903] focus:outline-none focus:ring-2 focus:ring-[#FDC903]/25 sm:px-4 sm:text-sm"
                     />
                     {errors.projectBrief && (
                       <p
@@ -695,7 +699,7 @@ export function RegistrationForm() {
                     type="submit"
                     disabled={isSubmitting}
                     suppressHydrationWarning
-                    className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#FDC903] px-6 py-4 text-base font-bold text-[#000B27] shadow-[0_0_32px_rgba(253,201,3,0.3)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#FFD93D] hover:shadow-[0_0_44px_rgba(253,201,3,0.45)] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-70"
+                    className="inline-flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#FDC903] px-5 py-3.5 text-base font-bold text-[#000B27] shadow-[0_0_32px_rgba(253,201,3,0.3)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#FFD93D] hover:shadow-[0_0_44px_rgba(253,201,3,0.45)] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-70 sm:px-6 sm:py-4"
                   >
                     {isSubmitting ? (
                       <>
