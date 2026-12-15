@@ -68,12 +68,14 @@ export const GOVERNORATE_FALLBACK_LIST: Array<{ code: string; nameAr: string }> 
     { code: "abroad", nameAr: "خارج مصر / دولي" },
   ];
 
+const ARABIC_DATE_FORMATTER = new Intl.DateTimeFormat("ar-EG", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
 export function formatArabicDate(iso: string): string {
   try {
-    return new Intl.DateTimeFormat("ar-EG", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(iso));
+    return ARABIC_DATE_FORMATTER.format(new Date(iso));
   } catch {
     return iso;
   }

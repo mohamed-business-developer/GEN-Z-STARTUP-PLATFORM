@@ -4,6 +4,7 @@ import { getPool } from "../db/pool.js";
 import { changePasswordSchema, loginSchema } from "../lib/validation.js";
 import {
   getAuthAdmin,
+  invalidateAdminAuthCache,
   requireAdmin,
   signAdminToken,
 } from "../middleware/auth.js";
@@ -144,6 +145,7 @@ authRouter.post("/change-password", requireAdmin, async (req, res, next) => {
       newHash,
       admin.sub,
     ]);
+    invalidateAdminAuthCache(admin.sub);
 
     res.json({
       ok: true,

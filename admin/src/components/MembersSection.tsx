@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -103,16 +104,19 @@ export function MembersSection({
     statusFilter !== "all" ||
     governorateFilter !== "all";
 
-  const governorateSelectOptions =
-    governorates.length > 0
-      ? governorates.map((g) => ({
-          code: g.code,
-          label: `${g.nameAr} (${g.membersCount})`,
-        }))
-      : GOVERNORATE_FALLBACK_LIST.map((g) => ({
-          code: g.code,
-          label: g.nameAr,
-        }));
+  const governorateSelectOptions = useMemo(
+    () =>
+      governorates.length > 0
+        ? governorates.map((g) => ({
+            code: g.code,
+            label: `${g.nameAr} (${g.membersCount})`,
+          }))
+        : GOVERNORATE_FALLBACK_LIST.map((g) => ({
+            code: g.code,
+            label: g.nameAr,
+          })),
+    [governorates],
+  );
 
   return (
     <>
@@ -285,7 +289,13 @@ export function MembersSection({
       )}
 
       {/* Members Table / Cards */}
-      <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#04143D]/80">
+      <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#04143D]/80">
+        {isLoading && hasData && (
+          <div
+            aria-hidden="true"
+            className="h-0.5 w-full animate-pulse bg-gradient-to-l from-transparent via-[#FDC903] to-transparent"
+          />
+        )}
         {isLoading && !hasData ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-300">
             <Loader2 className="h-5 w-5 animate-spin text-[#FDC903]" />
@@ -303,7 +313,11 @@ export function MembersSection({
         ) : (
           <>
             {/* Desktop Table */}
-            <div className="hidden overflow-x-auto md:block">
+            <div
+              className={`hidden overflow-x-auto transition-opacity duration-150 md:block ${
+                isLoading ? "opacity-65" : "opacity-100"
+              }`}
+            >
               <table className="w-full text-right text-sm">
                 <thead className="border-b border-white/10 bg-[#020D2B]/65 text-xs text-slate-400">
                   <tr>
@@ -487,7 +501,11 @@ export function MembersSection({
             </div>
 
             {/* Mobile Cards */}
-            <div className="divide-y divide-white/[0.06] md:hidden">
+            <div
+              className={`divide-y divide-white/[0.06] transition-opacity duration-150 md:hidden ${
+                isLoading ? "opacity-65" : "opacity-100"
+              }`}
+            >
               {members.map((member) => {
                 const isBusy = updatingId === member.id;
                 const isChecked = selectedIds.includes(member.id);

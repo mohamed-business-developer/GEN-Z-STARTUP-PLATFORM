@@ -13,6 +13,20 @@ export interface AdminTokenPayload {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const ADMIN_CACHE_TTL_MS = 15_000;
+const adminLookupCache = new Map<
+  string,
+  { admin: AdminTokenPayload; expiresAt: number }
+>();
+
+export function invalidateAdminAuthCache(adminId?: string): void {
+  if (adminId) {
+    adminLookupCache.delete(adminId);
+  } else {
+    adminLookupCache.clear();
+  }
+}
+
 export function signAdminToken(payload: AdminTokenPayload): string {
   return jwt.sign(payload, getJwtSecret(), {
     algorithm: "HS256",
@@ -74,6 +88,13 @@ export async function requireAdmin(
   }
 
   try {
+    const cached = adminLookupCache.get(decoded.sub);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.locals.admin = cached.admin;
+      next();
+      return;
+    }
+
     const result = await getPool().query<{
       id: string;
       email: string;
@@ -89,6 +110,7 @@ export async function requireAdmin(
 
     const admin = result.rows[0];
     if (!admin) {
+      adminLookupCache.delete(decoded.sub);
       res.status(401).json({
         ok: false,
         message: "الحساب الإداري غير موجود أو تم إلغاء صلاحيته.",
@@ -96,12 +118,22 @@ export async function requireAdmin(
       return;
     }
 
-    res.locals.admin = {
+    const verifiedAdmin: AdminTokenPayload = {
       sub: admin.id,
       email: admin.email,
       name: admin.name,
       role: admin.role,
     };
+
+    if (adminLookupCache.size >= 50) {
+      adminLookupCache.clear();
+    }
+    adminLookupCache.set(decoded.sub, {
+      admin: verifiedAdmin,
+      expiresAt: Date.now() + ADMIN_CACHE_TTL_MS,
+    });
+
+    res.locals.admin = verifiedAdmin;
     next();
   } catch (error) {
     next(error);

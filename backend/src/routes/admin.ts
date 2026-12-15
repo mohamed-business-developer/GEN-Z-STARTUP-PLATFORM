@@ -23,7 +23,7 @@ import {
   updateStatusSchema,
   uuidParamSchema,
 } from "../lib/validation.js";
-import { requireAdmin } from "../middleware/auth.js";
+import { getAuthAdmin, requireAdmin } from "../middleware/auth.js";
 
 export const adminRouter = Router();
 
@@ -108,6 +108,206 @@ function buildMemberFilterClause(filters: {
   };
 }
 
+async function queryMembersDashboardPayload(filters: {
+  search: string;
+  stage: "all" | "idea" | "mvp" | "live";
+  status: "all" | "new" | "approved" | "rejected";
+  governorate: string;
+  sort: MemberSort;
+  page: number;
+  limit: number;
+  includeSummary: boolean;
+}) {
+  const { search, stage, status, governorate, sort, page, limit, includeSummary } =
+    filters;
+  const { whereClause, params } = buildMemberFilterClause({
+    search,
+    stage,
+    status,
+    governorate,
+  });
+  const orderBy = ORDER_BY_CLAUSE[sort];
+  const offset = (page - 1) * limit;
+  const pool = getPool();
+
+  const rowsPromise = pool.query<MemberRow>(
+    `SELECT ${MEMBER_SELECT_COLUMNS}
+     FROM members
+     ${whereClause}
+     ORDER BY ${orderBy}
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, offset],
+  );
+  const countPromise = pool.query<{ total: string }>(
+    `SELECT COUNT(*)::text AS total FROM members ${whereClause}`,
+    params,
+  );
+
+  if (!includeSummary) {
+    const [rowsResult, filteredCountResult] = await Promise.all([
+      rowsPromise,
+      countPromise,
+    ]);
+    const total = Number(filteredCountResult.rows[0]?.total ?? 0);
+    return {
+      ok: true as const,
+      members: rowsResult.rows.map(serializeMember),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  const [
+    rowsResult,
+    filteredCountResult,
+    summaryResult,
+    governorateBreakdownResult,
+    recentMembersResult,
+    dailyTrendResult,
+  ] = await Promise.all([
+    rowsPromise,
+    countPromise,
+    pool.query<{
+      total_all: string;
+      new_count: string;
+      approved_count: string;
+      rejected_count: string;
+      idea_count: string;
+      mvp_count: string;
+      live_count: string;
+      last_7_days: string;
+    }>(`
+      SELECT
+        COUNT(*)::text AS total_all,
+        COUNT(*) FILTER (WHERE status = 'new')::text AS new_count,
+        COUNT(*) FILTER (WHERE status = 'approved')::text AS approved_count,
+        COUNT(*) FILTER (WHERE status = 'rejected')::text AS rejected_count,
+        COUNT(*) FILTER (WHERE stage = 'idea')::text AS idea_count,
+        COUNT(*) FILTER (WHERE stage = 'mvp')::text AS mvp_count,
+        COUNT(*) FILTER (WHERE stage = 'live')::text AS live_count,
+        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::text AS last_7_days
+      FROM members
+    `),
+    pool.query<{
+      governorate: string;
+      count: string;
+    }>(`
+      SELECT governorate, COUNT(*)::text AS count
+      FROM members
+      GROUP BY governorate
+      ORDER BY COUNT(*) DESC, governorate ASC
+      LIMIT 12
+    `),
+    pool.query<MemberRow>(
+      `SELECT ${MEMBER_SELECT_COLUMNS}
+       FROM members
+       ORDER BY created_at DESC
+       LIMIT 6`,
+    ),
+    pool.query<{
+      date: string;
+      count: string;
+    }>(`
+      WITH days AS (
+        SELECT generate_series(
+          (NOW() AT TIME ZONE 'Africa/Cairo')::date - INTERVAL '13 days',
+          (NOW() AT TIME ZONE 'Africa/Cairo')::date,
+          INTERVAL '1 day'
+        )::date AS day
+      )
+      SELECT
+        TO_CHAR(d.day, 'YYYY-MM-DD') AS date,
+        COUNT(m.id)::text AS count
+      FROM days d
+      LEFT JOIN members m
+        ON (m.created_at AT TIME ZONE 'Africa/Cairo')::date = d.day
+      GROUP BY d.day
+      ORDER BY d.day ASC
+    `),
+  ]);
+
+  const total = Number(filteredCountResult.rows[0]?.total ?? 0);
+  const stats = summaryResult.rows[0];
+  const totalAll = Number(stats?.total_all ?? 0);
+  const approvedCount = Number(stats?.approved_count ?? 0);
+
+  return {
+    ok: true as const,
+    members: rowsResult.rows.map(serializeMember),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
+    summary: {
+      totalAll,
+      newCount: Number(stats?.new_count ?? 0),
+      approvedCount,
+      rejectedCount: Number(stats?.rejected_count ?? 0),
+      last7DaysCount: Number(stats?.last_7_days ?? 0),
+      approvalRate:
+        totalAll > 0 ? Math.round((approvedCount / totalAll) * 100) : 0,
+      byStage: {
+        idea: Number(stats?.idea_count ?? 0),
+        mvp: Number(stats?.mvp_count ?? 0),
+        live: Number(stats?.live_count ?? 0),
+      },
+      byGovernorate: governorateBreakdownResult.rows.map((item) => ({
+        code: item.governorate,
+        nameAr: getGovernorateNameAr(item.governorate),
+        count: Number(item.count ?? 0),
+      })),
+      recentMembers: recentMembersResult.rows.map(serializeMember),
+      dailyRegistrations: dailyTrendResult.rows.map((item) => ({
+        date: item.date,
+        count: Number(item.count ?? 0),
+      })),
+    },
+  };
+}
+
+adminRouter.get("/bootstrap", async (req, res, next) => {
+  try {
+    const parsed = memberQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        message: "معاملات البحث أو الفلترة غير صالحة.",
+      });
+      return;
+    }
+
+    const authAdmin = getAuthAdmin(res);
+    const [membersData, settings, governorates] = await Promise.all([
+      queryMembersDashboardPayload({ ...parsed.data, includeSummary: true }),
+      getCommunitySettings(),
+      getGovernorateGroupsWithCounts(),
+    ]);
+
+    res.json({
+      ok: true,
+      admin: authAdmin
+        ? {
+            id: authAdmin.sub,
+            name: authAdmin.name,
+            email: authAdmin.email,
+            role: authAdmin.role,
+          }
+        : null,
+      membersData,
+      settings,
+      governorates,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 adminRouter.get("/members", async (req, res, next) => {
   try {
     const parsed = memberQuerySchema.safeParse(req.query);
@@ -119,137 +319,8 @@ adminRouter.get("/members", async (req, res, next) => {
       return;
     }
 
-    const { search, stage, status, governorate, sort, page, limit } = parsed.data;
-    const { whereClause, params } = buildMemberFilterClause({
-      search,
-      stage,
-      status,
-      governorate,
-    });
-    const orderBy = ORDER_BY_CLAUSE[sort];
-    const offset = (page - 1) * limit;
-
-    const pool = getPool();
-
-    const [
-      rowsResult,
-      filteredCountResult,
-      summaryResult,
-      governorateBreakdownResult,
-      recentMembersResult,
-      dailyTrendResult,
-    ] = await Promise.all([
-      pool.query<MemberRow>(
-        `SELECT ${MEMBER_SELECT_COLUMNS}
-         FROM members
-         ${whereClause}
-         ORDER BY ${orderBy}
-         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-        [...params, limit, offset],
-      ),
-      pool.query<{ total: string }>(
-        `SELECT COUNT(*)::text AS total FROM members ${whereClause}`,
-        params,
-      ),
-      pool.query<{
-        total_all: string;
-        new_count: string;
-        approved_count: string;
-        rejected_count: string;
-        idea_count: string;
-        mvp_count: string;
-        live_count: string;
-        last_7_days: string;
-      }>(`
-        SELECT
-          COUNT(*)::text AS total_all,
-          COUNT(*) FILTER (WHERE status = 'new')::text AS new_count,
-          COUNT(*) FILTER (WHERE status = 'approved')::text AS approved_count,
-          COUNT(*) FILTER (WHERE status = 'rejected')::text AS rejected_count,
-          COUNT(*) FILTER (WHERE stage = 'idea')::text AS idea_count,
-          COUNT(*) FILTER (WHERE stage = 'mvp')::text AS mvp_count,
-          COUNT(*) FILTER (WHERE stage = 'live')::text AS live_count,
-          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::text AS last_7_days
-        FROM members
-      `),
-      pool.query<{
-        governorate: string;
-        count: string;
-      }>(`
-        SELECT governorate, COUNT(*)::text AS count
-        FROM members
-        GROUP BY governorate
-        ORDER BY COUNT(*) DESC, governorate ASC
-        LIMIT 12
-      `),
-      pool.query<MemberRow>(
-        `SELECT ${MEMBER_SELECT_COLUMNS}
-         FROM members
-         ORDER BY created_at DESC
-         LIMIT 6`,
-      ),
-      pool.query<{
-        date: string;
-        count: string;
-      }>(`
-        WITH days AS (
-          SELECT generate_series(
-            (NOW() AT TIME ZONE 'Africa/Cairo')::date - INTERVAL '13 days',
-            (NOW() AT TIME ZONE 'Africa/Cairo')::date,
-            INTERVAL '1 day'
-          )::date AS day
-        )
-        SELECT
-          TO_CHAR(d.day, 'YYYY-MM-DD') AS date,
-          COUNT(m.id)::text AS count
-        FROM days d
-        LEFT JOIN members m
-          ON (m.created_at AT TIME ZONE 'Africa/Cairo')::date = d.day
-        GROUP BY d.day
-        ORDER BY d.day ASC
-      `),
-    ]);
-
-    const total = Number(filteredCountResult.rows[0]?.total ?? 0);
-    const totalPages = Math.max(1, Math.ceil(total / limit));
-    const stats = summaryResult.rows[0];
-    const totalAll = Number(stats?.total_all ?? 0);
-    const approvedCount = Number(stats?.approved_count ?? 0);
-
-    res.json({
-      ok: true,
-      members: rowsResult.rows.map(serializeMember),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages,
-      },
-      summary: {
-        totalAll,
-        newCount: Number(stats?.new_count ?? 0),
-        approvedCount,
-        rejectedCount: Number(stats?.rejected_count ?? 0),
-        last7DaysCount: Number(stats?.last_7_days ?? 0),
-        approvalRate:
-          totalAll > 0 ? Math.round((approvedCount / totalAll) * 100) : 0,
-        byStage: {
-          idea: Number(stats?.idea_count ?? 0),
-          mvp: Number(stats?.mvp_count ?? 0),
-          live: Number(stats?.live_count ?? 0),
-        },
-        byGovernorate: governorateBreakdownResult.rows.map((item) => ({
-          code: item.governorate,
-          nameAr: getGovernorateNameAr(item.governorate),
-          count: Number(item.count ?? 0),
-        })),
-        recentMembers: recentMembersResult.rows.map(serializeMember),
-        dailyRegistrations: dailyTrendResult.rows.map((item) => ({
-          date: item.date,
-          count: Number(item.count ?? 0),
-        })),
-      },
-    });
+    const payload = await queryMembersDashboardPayload(parsed.data);
+    res.json(payload);
   } catch (error) {
     next(error);
   }

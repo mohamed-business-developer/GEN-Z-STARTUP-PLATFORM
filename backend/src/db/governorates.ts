@@ -16,6 +16,8 @@ export interface GovernorateGroup {
   updatedAt: string | null;
 }
 
+let governoratesSeededInProcess = false;
+
 function isValidHttpUrl(value: string): boolean {
   try {
     const parsed = new URL(value);
@@ -27,6 +29,10 @@ function isValidHttpUrl(value: string): boolean {
 
 /** Ensures all 28 governorate rows exist in PostgreSQL idempotently. */
 async function ensureGovernoratesSeeded(): Promise<void> {
+  if (governoratesSeededInProcess) {
+    return;
+  }
+
   const pool = getPool();
   const codes = EGYPT_GOVERNORATES.map((item) => item.code);
   const names = EGYPT_GOVERNORATES.map((item) => item.nameAr);
@@ -38,24 +44,14 @@ async function ensureGovernoratesSeeded(): Promise<void> {
      ON CONFLICT (code) DO NOTHING`,
     [codes, names, sortOrders],
   );
+  governoratesSeededInProcess = true;
 }
 
 export async function getGovernorateGroupsWithCounts(): Promise<
   GovernorateGroup[]
 > {
   const pool = getPool();
-
-  try {
-    await ensureGovernoratesSeeded();
-    const result = await pool.query<{
-      code: GovernorateCode;
-      name_ar: string;
-      invite_url: string;
-      is_active: boolean;
-      sort_order: number;
-      members_count: string;
-      updated_at: string;
-    }>(`
+  const selectSql = `
       SELECT
         g.code,
         g.name_ar,
@@ -68,7 +64,33 @@ export async function getGovernorateGroupsWithCounts(): Promise<
       LEFT JOIN members m ON m.governorate = g.code
       GROUP BY g.code, g.name_ar, g.invite_url, g.is_active, g.sort_order, g.updated_at
       ORDER BY g.sort_order ASC
-    `);
+    `;
+
+  try {
+    let result = await pool.query<{
+      code: GovernorateCode;
+      name_ar: string;
+      invite_url: string;
+      is_active: boolean;
+      sort_order: number;
+      members_count: string;
+      updated_at: string;
+    }>(selectSql);
+
+    if (result.rows.length < EGYPT_GOVERNORATES.length) {
+      await ensureGovernoratesSeeded();
+      result = await pool.query<{
+        code: GovernorateCode;
+        name_ar: string;
+        invite_url: string;
+        is_active: boolean;
+        sort_order: number;
+        members_count: string;
+        updated_at: string;
+      }>(selectSql);
+    } else {
+      governoratesSeededInProcess = true;
+    }
 
     return result.rows.map((row) => ({
       code: row.code,

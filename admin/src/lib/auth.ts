@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import {
   ADMIN_SESSION_COOKIE,
+  type AdminBootstrapResponse,
   type AdminUser,
   callBackend,
 } from "@/lib/backend";
@@ -112,6 +113,58 @@ export async function getAuthenticatedAdmin(): Promise<AdminUser | null> {
     };
   } catch {
     return null;
+  }
+}
+
+export type BootstrapResult =
+  | { status: "ok"; data: AdminBootstrapResponse }
+  | { status: "unauthorized" }
+  | { status: "error"; admin: AdminUser | null };
+
+export async function getAdminBootstrapData(
+  query: URLSearchParams,
+): Promise<BootstrapResult> {
+  const token = await getAdminToken();
+  if (!token) {
+    return { status: "unauthorized" };
+  }
+
+  try {
+    const qs = query.toString();
+    const path = qs ? `/api/admin/bootstrap?${qs}` : "/api/admin/bootstrap";
+    const response = await callBackend(path, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      return { status: "unauthorized" };
+    }
+
+    if (!response.ok) {
+      const fallbackAdmin = await getAuthenticatedAdmin();
+      return fallbackAdmin
+        ? { status: "error", admin: fallbackAdmin }
+        : { status: "unauthorized" };
+    }
+
+    const data = (await response.json()) as Partial<AdminBootstrapResponse>;
+    if (!data.ok || !data.admin || !data.membersData) {
+      return { status: "error", admin: await getAuthenticatedAdmin() };
+    }
+
+    return {
+      status: "ok",
+      data: {
+        ok: true,
+        admin: data.admin,
+        membersData: data.membersData,
+        settings: data.settings!,
+        governorates: data.governorates ?? [],
+      },
+    };
+  } catch {
+    const fallbackAdmin = await getAuthenticatedAdmin();
+    return { status: "error", admin: fallbackAdmin };
   }
 }
 

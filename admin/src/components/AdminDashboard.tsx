@@ -1,16 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Menu, RefreshCw } from "lucide-react";
-import { AddMemberModal } from "@/components/AddMemberModal";
 import { AdminSidebar, type AdminTab } from "@/components/AdminSidebar";
-import { ChangePasswordModal } from "@/components/ChangePasswordModal";
-import { GovernoratesSection } from "@/components/GovernoratesSection";
-import { MemberDetailDrawer } from "@/components/MemberDetailDrawer";
-import { MembersSection } from "@/components/MembersSection";
 import { OverviewSection } from "@/components/OverviewSection";
-import { SettingsSection } from "@/components/SettingsSection";
 import type {
   AdminUser,
   CommunityMember,
@@ -22,6 +17,45 @@ import type {
   ProjectStage,
 } from "@/lib/backend";
 import { downloadMembersCsv } from "@/lib/csv";
+
+function SectionLoadingFallback() {
+  return (
+    <div className="space-y-4">
+      <div className="h-16 animate-pulse rounded-2xl bg-[#04143D]/70" />
+      <div className="h-72 animate-pulse rounded-2xl bg-[#04143D]/70" />
+    </div>
+  );
+}
+
+const MembersSection = dynamic(
+  () => import("@/components/MembersSection").then((m) => m.MembersSection),
+  { loading: () => <SectionLoadingFallback /> },
+);
+
+const GovernoratesSection = dynamic(
+  () =>
+    import("@/components/GovernoratesSection").then(
+      (m) => m.GovernoratesSection,
+    ),
+  { loading: () => <SectionLoadingFallback /> },
+);
+
+const SettingsSection = dynamic(
+  () => import("@/components/SettingsSection").then((m) => m.SettingsSection),
+  { loading: () => <SectionLoadingFallback /> },
+);
+
+const MemberDetailDrawer = dynamic(() =>
+  import("@/components/MemberDetailDrawer").then((m) => m.MemberDetailDrawer),
+);
+
+const AddMemberModal = dynamic(() =>
+  import("@/components/AddMemberModal").then((m) => m.AddMemberModal),
+);
+
+const ChangePasswordModal = dynamic(() =>
+  import("@/components/ChangePasswordModal").then((m) => m.ChangePasswordModal),
+);
 
 const VALID_TABS: AdminTab[] = [
   "overview",
@@ -71,7 +105,19 @@ const TAB_HEADER_META: Record<AdminTab, { title: string; subtitle: string }> =
     },
   };
 
-export function AdminDashboard({ admin }: { admin: AdminUser }) {
+export function AdminDashboard({
+  admin,
+  initialMembersData,
+  initialSettings,
+  initialGovernorates,
+  initialQueryKey,
+}: {
+  admin: AdminUser;
+  initialMembersData?: MembersResponse | null;
+  initialSettings?: CommunitySettings | null;
+  initialGovernorates?: GovernorateGroup[];
+  initialQueryKey?: string;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -115,12 +161,27 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
   const [sortOrder, setSortOrder] = useState<MemberSort>(initialSort);
   const [page, setPage] = useState(initialPage);
 
-  const [data, setData] = useState<MembersResponse | null>(null);
-  const [settings, setSettings] = useState<CommunitySettings | null>(null);
-  const [governorates, setGovernorates] = useState<GovernorateGroup[]>([]);
+  const [data, setData] = useState<MembersResponse | null>(
+    initialMembersData ?? null,
+  );
+  const [settings, setSettings] = useState<CommunitySettings | null>(
+    initialSettings ?? null,
+  );
+  const [governorates, setGovernorates] = useState<GovernorateGroup[]>(
+    initialGovernorates ?? [],
+  );
   const [reloadKey, setReloadKey] = useState(0);
-  const [resolvedKey, setResolvedKey] = useState("");
+  const [resolvedKey, setResolvedKey] = useState(initialQueryKey ?? "");
   const [error, setError] = useState<string | null>(null);
+
+  const hasInitialConfigRef = useRef(
+    Boolean(
+      initialSettings ||
+        (initialGovernorates && initialGovernorates.length > 0),
+    ),
+  );
+  const lastFetchedReloadKeyRef = useRef(0);
+  const hasSummaryRef = useRef(Boolean(initialMembersData?.summary));
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -198,7 +259,13 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
   }, [debouncedSearch, searchInput, syncUrl]);
 
   useEffect(() => {
+    if (resolvedKey === queryKey) {
+      return;
+    }
+
     let cancelled = false;
+    const needsSummary =
+      !hasSummaryRef.current || reloadKey !== lastFetchedReloadKeyRef.current;
 
     async function fetchMembers() {
       try {
@@ -209,6 +276,7 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
           status: statusFilter,
           governorate: governorateFilter,
           sort: sortOrder,
+          includeSummary: needsSummary ? "true" : "false",
         });
         if (debouncedSearch) {
           params.set("search", debouncedSearch);
@@ -233,7 +301,14 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
           setError(json.message ?? "تعذر تحميل بيانات الأعضاء.");
         } else {
           setError(null);
-          setData(json);
+          lastFetchedReloadKeyRef.current = reloadKey;
+          if (json.summary) {
+            hasSummaryRef.current = true;
+          }
+          setData((prev) => ({
+            ...json,
+            summary: json.summary ?? prev?.summary,
+          }));
           setSelectedIds([]);
           setConfirmBulkDelete(false);
         }
@@ -259,11 +334,17 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
     governorateFilter,
     sortOrder,
     debouncedSearch,
+    reloadKey,
     queryKey,
+    resolvedKey,
     router,
   ]);
 
   useEffect(() => {
+    if (reloadKey === 0 && hasInitialConfigRef.current) {
+      return;
+    }
+
     let cancelled = false;
 
     async function fetchAdminConfig() {
@@ -292,8 +373,12 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
             setGovernorates(govJson.governorates);
           }
         }
+
+        if (!cancelled) {
+          hasInitialConfigRef.current = true;
+        }
       } catch {
-        // Keep defaults silently
+        // Keep current config silently
       }
     }
 
@@ -476,13 +561,13 @@ export function AdminDashboard({ admin }: { admin: AdminUser }) {
   const summary = data?.summary;
   const members = data?.members ?? [];
   const pagination = data?.pagination;
-  const linkedGovernoratesCount = governorates.filter(
-    (g) => Boolean(g.inviteUrl.trim()) && g.isActive,
-  ).length;
-  const linkedGovernoratesBadge =
-    governorates.length > 0
-      ? `${linkedGovernoratesCount}/${governorates.length}`
-      : undefined;
+  const linkedGovernoratesBadge = useMemo(() => {
+    if (governorates.length === 0) return undefined;
+    const linked = governorates.filter(
+      (g) => Boolean(g.inviteUrl.trim()) && g.isActive,
+    ).length;
+    return `${linked}/${governorates.length}`;
+  }, [governorates]);
 
   return (
     <div className="flex min-h-screen bg-[#000B27] text-white">

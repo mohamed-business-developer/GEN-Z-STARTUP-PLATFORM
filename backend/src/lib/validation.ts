@@ -159,6 +159,11 @@ export const memberQuerySchema = z.object({
   sort: z.enum(MEMBER_SORTS).optional().default("newest"),
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).max(100).optional().default(20),
+  includeSummary: z
+    .enum(["true", "false"])
+    .optional()
+    .default("true")
+    .transform((v) => v !== "false"),
 });
 
 export const updateStatusSchema = z.object({

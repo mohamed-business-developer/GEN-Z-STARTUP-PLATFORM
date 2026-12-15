@@ -70,7 +70,15 @@ export interface MembersResponse {
     total: number;
     totalPages: number;
   };
-  summary: MembersSummary;
+  summary?: MembersSummary;
+}
+
+export interface AdminBootstrapResponse {
+  ok: boolean;
+  admin: AdminUser | null;
+  membersData: MembersResponse;
+  settings: CommunitySettings;
+  governorates: GovernorateGroup[];
 }
 
 export interface CommunitySettings {
