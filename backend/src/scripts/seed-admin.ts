@@ -18,10 +18,14 @@ async function main() {
   const passwordHash = await bcrypt.hash(password, 12);
 
   await getPool().query(
-    `INSERT INTO admins (name, email, password_hash, role)
-     VALUES ($1, $2, $3, 'admin')
+    `INSERT INTO admins (name, email, password_hash, role, is_active)
+     VALUES ($1, $2, $3, 'super_admin', TRUE)
      ON CONFLICT (email)
-     DO UPDATE SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash`,
+     DO UPDATE SET
+       name = EXCLUDED.name,
+       password_hash = EXCLUDED.password_hash,
+       role = 'super_admin',
+       is_active = TRUE`,
     [name, email, passwordHash],
   );
 

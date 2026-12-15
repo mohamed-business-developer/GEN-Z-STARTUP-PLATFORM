@@ -31,6 +31,7 @@ import {
 
 export function MemberDetailDrawer({
   member,
+  isSuperAdmin = true,
   settings,
   governorates,
   onClose,
@@ -38,6 +39,7 @@ export function MemberDetailDrawer({
   onDelete,
 }: {
   member: CommunityMember;
+  isSuperAdmin?: boolean;
   settings: CommunitySettings | null;
   governorates?: GovernorateGroup[];
   onClose: () => void;
@@ -63,7 +65,9 @@ export function MemberDetailDrawer({
   const governorateOptions =
     governorates && governorates.length > 0
       ? governorates.map((g) => ({ code: g.code, nameAr: g.nameAr }))
-      : GOVERNORATE_FALLBACK_LIST;
+      : isSuperAdmin
+        ? GOVERNORATE_FALLBACK_LIST
+        : [];
 
   const selectedGovName =
     governorate === "unspecified"
@@ -265,7 +269,9 @@ export function MemberDetailDrawer({
                     onChange={(e) => setGovernorate(e.target.value)}
                     className="w-full rounded-xl border border-white/12 bg-[#04143D] px-3 py-2 text-xs text-white focus:border-[#FDC903] focus:outline-none"
                   >
-                    <option value="unspecified">غير محدد</option>
+                    {isSuperAdmin && (
+                      <option value="unspecified">غير محدد</option>
+                    )}
                     {governorateOptions.map((gov) => (
                       <option key={gov.code} value={gov.code}>
                         {gov.nameAr}

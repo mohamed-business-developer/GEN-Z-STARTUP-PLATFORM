@@ -109,7 +109,10 @@ export async function getAuthenticatedAdmin(): Promise<AdminUser | null> {
       id: data.admin.id ?? data.admin.sub ?? "",
       name: data.admin.name,
       email: data.admin.email,
-      role: data.admin.role,
+      role: data.admin.role === "group_admin" ? "group_admin" : "super_admin",
+      managedGovernorates: Array.isArray(data.admin.managedGovernorates)
+        ? data.admin.managedGovernorates
+        : [],
     };
   } catch {
     return null;

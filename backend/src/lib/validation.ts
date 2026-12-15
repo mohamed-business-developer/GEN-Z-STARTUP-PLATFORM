@@ -361,6 +361,17 @@ export const updateSettingsSchema = z.object({
     ),
 });
 
+export const ADMIN_ROLES = ["super_admin", "group_admin"] as const;
+export const CONTENT_TYPES = ["post", "resource", "task"] as const;
+export const CONTENT_STATUSES = [
+  "draft",
+  "scheduled",
+  "published",
+  "todo",
+  "in_progress",
+  "done",
+] as const;
+
 export const updateGovernoratesSchema = z.object({
   governorates: z
     .array(
@@ -385,10 +396,240 @@ export const updateGovernoratesSchema = z.object({
             { message: "رابط جروب الواتساب يجب أن يبدأ بـ https:// أو http://." },
           ),
         isActive: z.boolean(),
+        description: z
+          .string()
+          .max(500, "وصف الجروب يجب ألا يتجاوز 500 حرف.")
+          .optional()
+          .default("")
+          .transform((v) => stripControlChars(v).trim()),
+        rules: z
+          .string()
+          .max(2000, "قوانين الجروب يجب ألا تتجاوز 2000 حرف.")
+          .optional()
+          .default("")
+          .transform((v) => stripControlChars(v).trim()),
+        welcomeTemplate: z
+          .string()
+          .max(500, "رسالة الترحيب الخاصة بالجروب يجب ألا تتجاوز 500 حرف.")
+          .optional()
+          .default("")
+          .transform((v) => stripControlChars(v).trim()),
       }),
     )
     .min(1)
     .max(30),
+});
+
+export const createAdminSchema = z.object({
+  name: z
+    .string({ required_error: "اسم المشرف مطلوب." })
+    .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
+    .refine((v) => v.length >= 2, "الاسم يجب أن يكون حرفين على الأقل.")
+    .refine((v) => v.length <= 80, "الاسم طويل جداً."),
+  email: z
+    .string({ required_error: "البريد الإلكتروني مطلوب." })
+    .transform((v) => stripControlChars(v).trim().toLowerCase())
+    .refine(
+      (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
+      "البريد الإلكتروني غير صحيح.",
+    ),
+  password: z
+    .string({ required_error: "كلمة المرور مطلوبة." })
+    .min(8, "كلمة المرور يجب أن تكون 8 أحرف على الأقل.")
+    .max(100),
+  role: z.enum(ADMIN_ROLES, {
+    errorMap: () => ({ message: "الصلاحية يجب أن تكون super_admin أو group_admin." }),
+  }),
+  managedGovernorates: z
+    .array(z.enum(GOVERNORATE_CODES))
+    .max(30)
+    .optional()
+    .default([]),
+  isActive: z.boolean().optional().default(true),
+});
+
+export const updateAdminSchema = z
+  .object({
+    name: z
+      .string()
+      .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
+      .refine((v) => v.length >= 2, "الاسم يجب أن يكون حرفين على الأقل.")
+      .refine((v) => v.length <= 80, "الاسم طويل جداً.")
+      .optional(),
+    email: z
+      .string()
+      .transform((v) => stripControlChars(v).trim().toLowerCase())
+      .refine(
+        (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
+        "البريد الإلكتروني غير صحيح.",
+      )
+      .optional(),
+    password: z
+      .string()
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v.trim()))
+      .refine(
+        (v) => v === undefined || v === "" || (v.length >= 8 && v.length <= 100),
+        "كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.",
+      ),
+    role: z.enum(ADMIN_ROLES).optional(),
+    managedGovernorates: z.array(z.enum(GOVERNORATE_CODES)).max(30).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.email !== undefined ||
+      (data.password !== undefined && data.password !== "") ||
+      data.role !== undefined ||
+      data.managedGovernorates !== undefined ||
+      data.isActive !== undefined,
+    { message: "لا توجد بيانات للتحديث." },
+  );
+
+export const contentQuerySchema = z.object({
+  governorate: z
+    .enum(["all", ...GOVERNORATE_CODES])
+    .optional()
+    .default("all"),
+  itemType: z
+    .enum(["all", ...CONTENT_TYPES])
+    .optional()
+    .default("all"),
+  status: z
+    .enum(["all", ...CONTENT_STATUSES])
+    .optional()
+    .default("all"),
+  search: z
+    .string()
+    .max(120)
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim()),
+});
+
+function isOptionalHttpUrl(v: string): boolean {
+  if (!v) return true;
+  try {
+    const parsed = new URL(v);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export const createContentSchema = z.object({
+  governorateCode: z.enum(["all", ...GOVERNORATE_CODES]),
+  itemType: z.enum(CONTENT_TYPES),
+  title: z
+    .string({ required_error: "العنوان مطلوب." })
+    .transform((v) => stripControlChars(v).trim())
+    .refine((v) => v.length >= 2, "العنوان يجب أن يكون حرفين على الأقل.")
+    .refine((v) => v.length <= 160, "العنوان طويل جداً (الحد الأقصى 160 حرفاً)."),
+  body: z
+    .string()
+    .max(4000, "النص طويل جداً.")
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n")),
+  resourceUrl: z
+    .string()
+    .trim()
+    .max(500, "الرابط طويل جداً.")
+    .optional()
+    .default("")
+    .refine(isOptionalHttpUrl, "الرابط يجب أن يبدأ بـ https:// أو http://."),
+  category: z
+    .string()
+    .max(40)
+    .optional()
+    .default("general")
+    .transform((v) => stripControlChars(v).trim() || "general"),
+  status: z.enum(CONTENT_STATUSES).optional().default("draft"),
+  scheduledFor: z
+    .string()
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (!v || !v.trim()) return null;
+      const date = new Date(v);
+      return Number.isNaN(date.getTime()) ? "INVALID" : date.toISOString();
+    })
+    .refine((v) => v !== "INVALID", "تاريخ الجدولة غير صالح."),
+  isPinned: z.boolean().optional().default(false),
+});
+
+export const updateContentSchema = z
+  .object({
+    governorateCode: z.enum(["all", ...GOVERNORATE_CODES]).optional(),
+    itemType: z.enum(CONTENT_TYPES).optional(),
+    title: z
+      .string()
+      .transform((v) => stripControlChars(v).trim())
+      .refine((v) => v.length >= 2, "العنوان يجب أن يكون حرفين على الأقل.")
+      .refine((v) => v.length <= 160, "العنوان طويل جداً.")
+      .optional(),
+    body: z
+      .string()
+      .max(4000, "النص طويل جداً.")
+      .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n"))
+      .optional(),
+    resourceUrl: z
+      .string()
+      .trim()
+      .max(500, "الرابط طويل جداً.")
+      .refine(isOptionalHttpUrl, "الرابط يجب أن يبدأ بـ https:// أو http://.")
+      .optional(),
+    category: z
+      .string()
+      .max(40)
+      .transform((v) => stripControlChars(v).trim() || "general")
+      .optional(),
+    status: z.enum(CONTENT_STATUSES).optional(),
+    scheduledFor: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((v) => {
+        if (v === undefined) return undefined;
+        if (!v || !v.trim()) return null;
+        const date = new Date(v);
+        return Number.isNaN(date.getTime()) ? "INVALID" : date.toISOString();
+      })
+      .refine((v) => v !== "INVALID", "تاريخ الجدولة غير صالح."),
+    isPinned: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      data.governorateCode !== undefined ||
+      data.itemType !== undefined ||
+      data.title !== undefined ||
+      data.body !== undefined ||
+      data.resourceUrl !== undefined ||
+      data.category !== undefined ||
+      data.status !== undefined ||
+      data.scheduledFor !== undefined ||
+      data.isPinned !== undefined,
+    { message: "لا توجد بيانات للتحديث." },
+  );
+
+export const auditLogQuerySchema = z.object({
+  entityType: z
+    .enum(["all", "member", "governorate", "content", "admin", "settings"])
+    .optional()
+    .default("all"),
+  governorate: z
+    .enum(["all", ...GOVERNORATE_CODES])
+    .optional()
+    .default("all"),
+  search: z
+    .string()
+    .max(120)
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim()),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(100).optional().default(30),
 });
 
 export const testEmailSchema = z.object({
@@ -403,4 +644,4 @@ export const testEmailSchema = z.object({
     ),
 });
 
-export const uuidParamSchema = z.string().uuid("معرّف العضو غير صالح.");
+export const uuidParamSchema = z.string().uuid("معرّف غير صالح.");

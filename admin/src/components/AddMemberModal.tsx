@@ -15,29 +15,36 @@ import {
 } from "@/lib/constants";
 
 export function AddMemberModal({
+  isSuperAdmin,
   governorates,
   onClose,
   onCreated,
 }: {
+  isSuperAdmin: boolean;
   governorates: GovernorateGroup[];
   onClose: () => void;
   onCreated: (member: CommunityMember) => void;
 }) {
+  const govOptions =
+    governorates.length > 0
+      ? governorates.map((g) => ({ code: g.code, nameAr: g.nameAr }))
+      : isSuperAdmin
+        ? GOVERNORATE_FALLBACK_LIST
+        : [];
+
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
-  const [governorate, setGovernorate] = useState("cairo");
+  const [governorate, setGovernorate] = useState(
+    govOptions[0]?.code ?? (isSuperAdmin ? "cairo" : ""),
+  );
+
   const [stage, setStage] = useState<ProjectStage>("idea");
   const [status, setStatus] = useState<MemberStatus>("approved");
   const [projectBrief, setProjectBrief] = useState("");
   const [adminNotes, setAdminNotes] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const govOptions =
-    governorates.length > 0
-      ? governorates.map((g) => ({ code: g.code, nameAr: g.nameAr }))
-      : GOVERNORATE_FALLBACK_LIST;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -178,7 +185,7 @@ export function AddMemberModal({
                 onChange={(e) => setGovernorate(e.target.value)}
                 className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none"
               >
-                <option value="unspecified">غير محدد</option>
+                {isSuperAdmin && <option value="unspecified">غير محدد</option>}
                 {govOptions.map((gov) => (
                   <option key={gov.code} value={gov.code}>
                     {gov.nameAr}

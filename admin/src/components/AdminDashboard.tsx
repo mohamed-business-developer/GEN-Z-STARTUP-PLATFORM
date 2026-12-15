@@ -32,11 +32,33 @@ const MembersSection = dynamic(
   { loading: () => <SectionLoadingFallback /> },
 );
 
+const ContentWorkspaceSection = dynamic(
+  () =>
+    import("@/components/ContentWorkspaceSection").then(
+      (m) => m.ContentWorkspaceSection,
+    ),
+  { loading: () => <SectionLoadingFallback /> },
+);
+
 const GovernoratesSection = dynamic(
   () =>
     import("@/components/GovernoratesSection").then(
       (m) => m.GovernoratesSection,
     ),
+  { loading: () => <SectionLoadingFallback /> },
+);
+
+const AdminAccountsSection = dynamic(
+  () =>
+    import("@/components/AdminAccountsSection").then(
+      (m) => m.AdminAccountsSection,
+    ),
+  { loading: () => <SectionLoadingFallback /> },
+);
+
+const AuditLogsSection = dynamic(
+  () =>
+    import("@/components/AuditLogsSection").then((m) => m.AuditLogsSection),
   { loading: () => <SectionLoadingFallback /> },
 );
 
@@ -57,10 +79,14 @@ const ChangePasswordModal = dynamic(() =>
   import("@/components/ChangePasswordModal").then((m) => m.ChangePasswordModal),
 );
 
+const SUPER_ONLY_TABS: AdminTab[] = ["admins", "audit", "settings"];
 const VALID_TABS: AdminTab[] = [
   "overview",
   "members",
+  "content",
   "governorates",
+  "admins",
+  "audit",
   "settings",
 ];
 const VALID_STAGES: Array<"all" | ProjectStage> = [
@@ -95,9 +121,23 @@ const TAB_HEADER_META: Record<AdminTab, { title: string; subtitle: string }> =
       title: "دليل وإدارة الأعضاء",
       subtitle: "بحث، فلترة، تعديل البيانات، والقرارات الفردية والجماعية",
     },
+    content: {
+      title: "نظام إدارة الجروب والمحتوى",
+      subtitle:
+        "تجهيز وجدولة منشورات الواتساب، تقويم المحتوى، المصادر، ومهام الجروب",
+    },
     governorates: {
       title: "إدارة جروبات المحافظات",
-      subtitle: "ربط روابط دعوة الواتساب الخاصة بكل محافظة لفرز المنضمين تلقائياً",
+      subtitle:
+        "روابط الدعوة، وصف الجروب، القوانين، ورسائل الترحيب المخصصة لكل محافظة",
+    },
+    admins: {
+      title: "إدارة حسابات الإدارة والصلاحيات",
+      subtitle: "إنشاء وتعيين حسابات Super Admin وGroup Admin والمحافظات المسندة",
+    },
+    audit: {
+      title: "سجل النشاط والمراجعة",
+      subtitle: "متابعة جميع الإجراءات والتعديلات التي تمت عبر المشرفين",
     },
     settings: {
       title: "إعدادات المجتمع والانضمام",
@@ -120,12 +160,18 @@ export function AdminDashboard({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const isSuper = admin.role === "super_admin";
 
-  const initialTab = parseEnumParam(
+  const requestedTab = parseEnumParam(
     searchParams.get("tab"),
     VALID_TABS,
     "overview",
   );
+  const initialTab =
+    !isSuper && SUPER_ONLY_TABS.includes(requestedTab)
+      ? "overview"
+      : requestedTab;
+
   const initialStage = parseEnumParam(
     searchParams.get("stage"),
     VALID_STAGES,
@@ -393,6 +439,7 @@ export function AdminDashboard({
   }
 
   function selectTab(nextTab: AdminTab) {
+    if (!isSuper && SUPER_ONLY_TABS.includes(nextTab)) return;
     setActiveTab(nextTab);
     syncUrl({ tab: nextTab });
   }
@@ -569,6 +616,12 @@ export function AdminDashboard({
     return `${linked}/${governorates.length}`;
   }, [governorates]);
 
+  const scopedGovSummary = useMemo(() => {
+    if (isSuper) return null;
+    if (governorates.length === 0) return "بدون محافظات مسندة";
+    return governorates.map((g) => g.nameAr).join("، ");
+  }, [governorates, isSuper]);
+
   return (
     <div className="flex min-h-screen bg-[#000B27] text-white">
       {/* Desktop Sidebar */}
@@ -628,7 +681,9 @@ export function AdminDashboard({
                   {TAB_HEADER_META[activeTab].title}
                 </h1>
                 <p className="hidden text-xs text-slate-400 sm:block">
-                  {TAB_HEADER_META[activeTab].subtitle}
+                  {scopedGovSummary
+                    ? `نطاق إدارتك: ${scopedGovSummary}`
+                    : TAB_HEADER_META[activeTab].subtitle}
                 </p>
               </div>
             </div>
@@ -728,6 +783,7 @@ export function AdminDashboard({
 
           {activeTab === "members" && (
             <MembersSection
+              isSuperAdmin={isSuper}
               members={members}
               pagination={pagination}
               isLoading={isLoading}
@@ -811,9 +867,17 @@ export function AdminDashboard({
             />
           )}
 
+          {activeTab === "content" && (
+            <ContentWorkspaceSection
+              admin={admin}
+              governorates={governorates}
+            />
+          )}
+
           {activeTab === "governorates" && (
             <GovernoratesSection
               key={governorates.length > 0 ? "gov-loaded" : "gov-loading"}
+              admin={admin}
               governorates={governorates}
               onGovernoratesUpdated={(next) => setGovernorates(next)}
               onFilterMembersByGovernorate={(govCode) => {
@@ -833,7 +897,18 @@ export function AdminDashboard({
             />
           )}
 
-          {activeTab === "settings" && (
+          {isSuper && activeTab === "admins" && (
+            <AdminAccountsSection
+              currentAdmin={admin}
+              governorates={governorates}
+            />
+          )}
+
+          {isSuper && activeTab === "audit" && (
+            <AuditLogsSection governorates={governorates} />
+          )}
+
+          {isSuper && activeTab === "settings" && (
             <SettingsSection
               key={settings ? "loaded" : "loading"}
               settings={settings}
@@ -848,6 +923,7 @@ export function AdminDashboard({
         <MemberDetailDrawer
           key={drawerMember.id}
           member={drawerMember}
+          isSuperAdmin={isSuper}
           settings={settings}
           governorates={governorates}
           onClose={() => setDrawerMember(null)}
@@ -861,6 +937,7 @@ export function AdminDashboard({
 
       {showAddMember && (
         <AddMemberModal
+          isSuperAdmin={isSuper}
           governorates={governorates}
           onClose={() => setShowAddMember(false)}
           onCreated={() => {

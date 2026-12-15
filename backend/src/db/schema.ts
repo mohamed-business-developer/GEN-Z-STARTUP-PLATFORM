@@ -9,9 +9,31 @@ CREATE TABLE IF NOT EXISTS admins (
   name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'admin',
+  role TEXT NOT NULL DEFAULT 'super_admin',
+  managed_governorates TEXT[] NOT NULL DEFAULT '{}'::text[],
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  last_login_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE admins
+  ADD COLUMN IF NOT EXISTS managed_governorates TEXT[] NOT NULL DEFAULT '{}'::text[];
+
+ALTER TABLE admins
+  ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE admins
+  ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
+UPDATE admins
+SET role = 'super_admin'
+WHERE role IS NULL OR role = 'admin' OR role NOT IN ('super_admin', 'group_admin');
+
+ALTER TABLE admins
+  DROP CONSTRAINT IF EXISTS admins_role_check;
+
+ALTER TABLE admins
+  ADD CONSTRAINT admins_role_check CHECK (role IN ('super_admin', 'group_admin'));
 
 CREATE TABLE IF NOT EXISTS members (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -73,9 +95,67 @@ CREATE TABLE IF NOT EXISTS governorate_groups (
   name_ar TEXT NOT NULL,
   invite_url TEXT NOT NULL DEFAULT '',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  description TEXT NOT NULL DEFAULT '',
+  rules TEXT NOT NULL DEFAULT '',
+  welcome_template TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE governorate_groups
+  ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE governorate_groups
+  ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE governorate_groups
+  ADD COLUMN IF NOT EXISTS welcome_template TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS group_content_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  governorate_code TEXT NOT NULL DEFAULT 'all',
+  item_type TEXT NOT NULL CHECK (item_type IN ('post', 'resource', 'task')),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  resource_url TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'general',
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'scheduled', 'published', 'todo', 'in_progress', 'done')),
+  scheduled_for TIMESTAMPTZ,
+  is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by UUID REFERENCES admins(id) ON DELETE SET NULL,
+  created_by_name TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_content_gov_type
+  ON group_content_items (governorate_code, item_type, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_group_content_scheduled
+  ON group_content_items (scheduled_for ASC NULLS LAST);
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  actor_id UUID REFERENCES admins(id) ON DELETE SET NULL,
+  actor_name TEXT NOT NULL,
+  actor_email TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL DEFAULT '',
+  governorate_code TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_created_at
+  ON admin_audit_logs (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_audit_actor
+  ON admin_audit_logs (actor_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_audit_gov
+  ON admin_audit_logs (governorate_code, created_at DESC);
 `;
 
 export async function ensureSchema(): Promise<void> {

@@ -2,24 +2,35 @@
 
 import Image from "next/image";
 import {
+  Activity,
+  FileText,
   KeyRound,
   LayoutDashboard,
   LogOut,
   MapPin,
   Settings,
+  UserCog,
   Users,
   X,
 } from "lucide-react";
 import logoImg from "@/assets/logo.png";
 import type { AdminUser } from "@/lib/backend";
 
-export type AdminTab = "overview" | "members" | "governorates" | "settings";
+export type AdminTab =
+  | "overview"
+  | "members"
+  | "content"
+  | "governorates"
+  | "admins"
+  | "audit"
+  | "settings";
 
 interface NavItem {
   id: AdminTab;
   label: string;
   icon: typeof LayoutDashboard;
   badge?: string | number;
+  superAdminOnly?: boolean;
 }
 
 export function AdminSidebar({
@@ -43,26 +54,50 @@ export function AdminSidebar({
   onLogout: () => void;
   onCloseMobile?: () => void;
 }) {
+  const isSuper = admin.role === "super_admin";
+
   const navItems: NavItem[] = [
     { id: "overview", label: "نظرة عامة وتقارير", icon: LayoutDashboard },
     {
       id: "members",
-      label: "إدارة الأعضاء",
+      label: isSuper ? "إدارة الأعضاء" : "أعضاء جروباتي",
       icon: Users,
       badge: newMembersCount,
     },
+    { id: "content", label: "الجروب والمحتوى", icon: FileText },
     {
       id: "governorates",
-      label: "جروبات المحافظات",
+      label: isSuper ? "جروبات المحافظات" : "إعدادات جروباتي",
       icon: MapPin,
       badge: linkedGovernoratesBadge,
     },
-    { id: "settings", label: "إعدادات المجتمع", icon: Settings },
+    {
+      id: "admins",
+      label: "حسابات الإدارة",
+      icon: UserCog,
+      superAdminOnly: true,
+    },
+    {
+      id: "audit",
+      label: "سجل النشاط",
+      icon: Activity,
+      superAdminOnly: true,
+    },
+    {
+      id: "settings",
+      label: "إعدادات المجتمع",
+      icon: Settings,
+      superAdminOnly: true,
+    },
   ];
+
+  const visibleNavItems = navItems.filter(
+    (item) => !item.superAdminOnly || isSuper,
+  );
 
   return (
     <div className="flex h-full flex-col justify-between p-4">
-      <div className="space-y-6">
+      <div className="space-y-5 overflow-y-auto">
         <div className="flex items-center justify-between px-2 pt-1">
           <div>
             <Image
@@ -72,7 +107,7 @@ export function AdminSidebar({
               className="h-9 w-auto object-contain"
             />
             <p className="mt-1.5 text-[11px] font-medium text-slate-400">
-              بوابة إدارة المجتمع
+              {isSuper ? "بوابة السوبر أدمن" : "لوحة إدارة الجروب والمحتوى"}
             </p>
           </div>
           {onCloseMobile && (
@@ -87,8 +122,8 @@ export function AdminSidebar({
           )}
         </div>
 
-        <nav aria-label="أقسام الإدارة" className="space-y-1.5">
-          {navItems.map((item) => {
+        <nav aria-label="أقسام الإدارة" className="space-y-1">
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             const showBadge =
@@ -132,12 +167,23 @@ export function AdminSidebar({
 
       <div className="space-y-2.5 border-t border-white/10 pt-4">
         <div className="rounded-xl border border-white/10 bg-[#020D2B]/90 px-3.5 py-2.5">
-          <p className="truncate text-xs font-semibold text-white">
-            {admin.name}
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="truncate text-xs font-semibold text-white">
+              {admin.name}
+            </p>
+            <span
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                isSuper
+                  ? "bg-[#FDC903]/20 text-[#FFD93D]"
+                  : "bg-sky-400/20 text-sky-300"
+              }`}
+            >
+              {isSuper ? "Super Admin" : "Group Admin"}
+            </span>
+          </div>
           <p
             dir="ltr"
-            className="truncate font-latin text-[11px] text-slate-400"
+            className="mt-0.5 truncate font-latin text-[11px] text-slate-400"
           >
             {admin.email}
           </p>

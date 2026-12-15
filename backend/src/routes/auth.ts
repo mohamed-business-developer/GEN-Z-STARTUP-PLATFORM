@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { Router } from "express";
 import { getPool } from "../db/pool.js";
+import { normalizeAdminRole } from "../lib/roles.js";
 import { changePasswordSchema, loginSchema } from "../lib/validation.js";
 import {
   getAuthAdmin,
@@ -45,8 +46,10 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
       email: string;
       password_hash: string;
       role: string;
+      managed_governorates: string[] | null;
+      is_active: boolean;
     }>(
-      `SELECT id, name, email, password_hash, role
+      `SELECT id, name, email, password_hash, role, managed_governorates, is_active
        FROM admins
        WHERE LOWER(email) = LOWER($1)
        LIMIT 1`,
@@ -71,11 +74,30 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
       return;
     }
 
+    if (!admin.is_active) {
+      res.status(403).json({
+        ok: false,
+        message: "هذا الحساب موقوف حالياً. تواصل مع السوبر أدمن.",
+      });
+      return;
+    }
+
+    const role = normalizeAdminRole(admin.role);
+    const managedGovernorates = Array.isArray(admin.managed_governorates)
+      ? admin.managed_governorates
+      : [];
+
+    await pool.query("UPDATE admins SET last_login_at = NOW() WHERE id = $1", [
+      admin.id,
+    ]);
+    invalidateAdminAuthCache(admin.id);
+
     const token = signAdminToken({
       sub: admin.id,
       email: admin.email,
       name: admin.name,
-      role: admin.role,
+      role,
+      managedGovernorates,
     });
 
     res.json({
@@ -85,7 +107,8 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
         id: admin.id,
         name: admin.name,
         email: admin.email,
-        role: admin.role,
+        role,
+        managedGovernorates,
       },
     });
   } catch (error) {
@@ -93,9 +116,22 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
   }
 });
 
-authRouter.get("/me", requireAdmin, (req, res) => {
+authRouter.get("/me", requireAdmin, (_req, res) => {
   const admin = getAuthAdmin(res);
-  res.json({ ok: true, admin });
+  if (!admin) {
+    res.status(401).json({ ok: false, message: "غير مصرح لك." });
+    return;
+  }
+  res.json({
+    ok: true,
+    admin: {
+      id: admin.sub,
+      name: admin.name,
+      email: admin.email,
+      role: admin.role,
+      managedGovernorates: admin.managedGovernorates,
+    },
+  });
 });
 
 authRouter.post("/change-password", requireAdmin, async (req, res, next) => {

@@ -4,8 +4,10 @@ import { useState, type FormEvent } from "react";
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   ExternalLink,
+  FileText,
   Loader2,
   MapPin,
   RotateCcw,
@@ -13,23 +15,29 @@ import {
   Search,
   Users,
 } from "lucide-react";
-import type { GovernorateGroup } from "@/lib/backend";
+import type { AdminUser, GovernorateGroup } from "@/lib/backend";
 
 type GovFilterMode = "all" | "linked" | "unlinked" | "priority";
 
 export function GovernoratesSection({
+  admin,
   governorates,
   onGovernoratesUpdated,
   onFilterMembersByGovernorate,
 }: {
+  admin: AdminUser;
   governorates: GovernorateGroup[];
   onGovernoratesUpdated: (next: GovernorateGroup[]) => void;
   onFilterMembersByGovernorate: (code: string) => void;
 }) {
+  const isSuper = admin.role === "super_admin";
   const [drafts, setDrafts] = useState<GovernorateGroup[]>(governorates);
+  const [expandedCodes, setExpandedCodes] = useState<Record<string, boolean>>(
+    {},
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [filterMode, setFilterMode] = useState<GovFilterMode>("all");
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -45,7 +53,10 @@ export function GovernoratesSection({
         if (!orig) return false;
         return (
           orig.inviteUrl.trim() !== item.inviteUrl.trim() ||
-          orig.isActive !== item.isActive
+          orig.isActive !== item.isActive ||
+          (orig.description ?? "").trim() !== item.description.trim() ||
+          (orig.rules ?? "").trim() !== item.rules.trim() ||
+          (orig.welcomeTemplate ?? "").trim() !== item.welcomeTemplate.trim()
         );
       })
       .map((item) => item.code),
@@ -54,7 +65,10 @@ export function GovernoratesSection({
   const configuredCount = drafts.filter(
     (g) => g.isActive && g.inviteUrl.trim().length > 0,
   ).length;
-  const totalKnownGovMembers = drafts.reduce((sum, g) => sum + g.membersCount, 0);
+  const totalKnownGovMembers = drafts.reduce(
+    (sum, g) => sum + g.membersCount,
+    0,
+  );
   const coveredMembers = drafts.reduce(
     (sum, g) =>
       sum + (g.isActive && g.inviteUrl.trim().length > 0 ? g.membersCount : 0),
@@ -88,7 +102,12 @@ export function GovernoratesSection({
 
   function updateDraft(
     code: string,
-    patch: Partial<Pick<GovernorateGroup, "inviteUrl" | "isActive">>,
+    patch: Partial<
+      Pick<
+        GovernorateGroup,
+        "inviteUrl" | "isActive" | "description" | "rules" | "welcomeTemplate"
+      >
+    >,
   ) {
     setDrafts((prev) =>
       prev.map((item) => (item.code === code ? { ...item, ...patch } : item)),
@@ -97,25 +116,30 @@ export function GovernoratesSection({
     if (errorMsg) setErrorMsg(null);
   }
 
+  function toggleExpanded(code: string) {
+    setExpandedCodes((prev) => ({ ...prev, [code]: !prev[code] }));
+  }
+
   function handleDiscardChanges() {
     setDrafts(governorates);
     setErrorMsg(null);
     setSuccessMsg(null);
   }
 
-  async function handleCopyUrl(code: string, url: string) {
-    const clean = url.trim();
+  async function handleCopyText(key: string, text: string) {
+    const clean = text.trim();
     if (!clean) return;
     try {
       await navigator.clipboard.writeText(clean);
-      setCopiedCode(code);
-      window.setTimeout(() => setCopiedCode(null), 1800);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1800);
     } catch {
       // Clipboard unsupported
     }
   }
 
   async function submitSave() {
+    if (drafts.length === 0) return;
     setIsSaving(true);
     setSuccessMsg(null);
     setErrorMsg(null);
@@ -129,6 +153,9 @@ export function GovernoratesSection({
             code: item.code,
             inviteUrl: item.inviteUrl.trim(),
             isActive: item.isActive,
+            description: item.description.trim(),
+            rules: item.rules.trim(),
+            welcomeTemplate: item.welcomeTemplate.trim(),
           })),
         }),
       });
@@ -140,17 +167,17 @@ export function GovernoratesSection({
       };
 
       if (!response.ok || !data.ok || !data.governorates) {
-        setErrorMsg(data.message ?? "تعذر حفظ روابط المحافظات.");
+        setErrorMsg(data.message ?? "تعذر حفظ إعدادات الجروبات.");
         return;
       }
 
       setDrafts(data.governorates);
       onGovernoratesUpdated(data.governorates);
       setSuccessMsg(
-        "تم حفظ روابط جروبات المحافظات وتنظيفها للفتح المباشر داخل واتساب.",
+        "تم حفظ روابط وإعدادات وقوانين الجروبات بنجاح وتطبيقها فوراً.",
       );
     } catch {
-      setErrorMsg("تعذر الاتصال بالسيرفر لحفظ روابط المحافظات.");
+      setErrorMsg("تعذر الاتصال بالسيرفر لحفظ بيانات الجروبات.");
     } finally {
       setIsSaving(false);
     }
@@ -163,6 +190,13 @@ export function GovernoratesSection({
 
   return (
     <form onSubmit={handleSaveAll} className="space-y-5 pb-16">
+      {!isSuper && drafts.length === 0 && (
+        <div className="rounded-2xl border border-amber-400/35 bg-amber-400/10 p-5 text-sm leading-6 text-amber-200">
+          لم يتم تعيين محافظات لحسابك بعد — تواصل مع الـ Super Admin لإسناد
+          جروبات المحافظات التي تديرها.
+        </div>
+      )}
+
       {/* Summary & Filter Controls */}
       <div className="rounded-2xl border border-white/10 bg-[#04143D]/80 p-5">
         <div className="flex flex-col gap-4 border-b border-white/10 pb-5 sm:flex-row sm:items-center sm:justify-between">
@@ -172,11 +206,13 @@ export function GovernoratesSection({
             </div>
             <div>
               <h2 className="text-lg font-bold text-white">
-                جروبات المحافظات على واتساب
+                {isSuper
+                  ? "جروبات المحافظات وقوانينها"
+                  : "إدارة جروبات المحافظات المعيّنة لك"}
               </h2>
               <p className="mt-0.5 text-xs leading-5 text-slate-300">
-                أضف رابط الدعوة الخاص بكل محافظة من جروبات الـ WhatsApp Community،
-                وسيتم توجيه كل عضو لتطبيق واتساب مباشرة.
+                أضف رابط دعوة الواتساب وخصّص وصف الجروب وقوانينه ورسالة الترحيب
+                لكل محافظة.
               </p>
             </div>
           </div>
@@ -207,7 +243,7 @@ export function GovernoratesSection({
             />
             <input
               type="search"
-              placeholder="ابحث باسم المحافظة (مثل: القاهرة، الإسكندرية)..."
+              placeholder="ابحث باسم المحافظة..."
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
               className="w-full rounded-xl border border-white/12 bg-[#020D2B] py-2.5 pr-10 pl-3.5 text-sm text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none"
@@ -239,7 +275,7 @@ export function GovernoratesSection({
 
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || drafts.length === 0}
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#FDC903] px-4 py-2 text-xs font-bold text-[#000B27] shadow-[0_0_20px_rgba(253,201,3,0.22)] hover:bg-[#FFD93D] disabled:opacity-60"
             >
               {isSaving ? (
@@ -269,6 +305,12 @@ export function GovernoratesSection({
         {filtered.map((gov) => {
           const hasUrl = Boolean(gov.inviteUrl.trim());
           const isDirty = dirtyCodes.has(gov.code);
+          const isExpanded = Boolean(expandedCodes[gov.code]);
+          const hasProfileMeta = Boolean(
+            gov.description.trim() ||
+              gov.rules.trim() ||
+              gov.welcomeTemplate.trim(),
+          );
           const safeTestHref = /^https?:\/\//i.test(gov.inviteUrl.trim())
             ? gov.inviteUrl.trim()
             : null;
@@ -362,12 +404,14 @@ export function GovernoratesSection({
                   <>
                     <button
                       type="button"
-                      onClick={() => void handleCopyUrl(gov.code, gov.inviteUrl)}
+                      onClick={() =>
+                        void handleCopyText(`url-${gov.code}`, gov.inviteUrl)
+                      }
                       title="نسخ الرابط"
                       aria-label={`نسخ رابط ${gov.nameAr}`}
                       className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-white/12 bg-[#020D2B] text-slate-300 transition-colors hover:border-[#FDC903]/50 hover:text-[#FDC903]"
                     >
-                      {copiedCode === gov.code ? (
+                      {copiedKey === `url-${gov.code}` ? (
                         <Check className="h-4 w-4 text-emerald-400" />
                       ) : (
                         <Copy className="h-4 w-4" />
@@ -389,12 +433,130 @@ export function GovernoratesSection({
                   </>
                 )}
               </div>
+
+              {/* Expandable Group Rules, Description & Welcome Template */}
+              <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => toggleExpanded(gov.code)}
+                  className="flex w-full cursor-pointer items-center justify-between text-xs font-medium text-slate-300 hover:text-[#FDC903]"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <FileText className="h-3.5 w-3.5 text-[#FDC903]" />
+                    <span>
+                      وصف الجروب والقوانين والترحيب المخصص
+                      {hasProfileMeta ? " (مضبوط ✓)" : ""}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${
+                      isExpanded ? "rotate-180 text-[#FDC903]" : ""
+                    }`}
+                  />
+                </button>
+
+                {isExpanded && (
+                  <div className="mt-3 space-y-3 rounded-xl border border-white/[0.08] bg-[#020D2B]/70 p-3">
+                    <div>
+                      <label
+                        htmlFor={`gov-desc-${gov.code}`}
+                        className="mb-1 block text-[11px] font-medium text-slate-300"
+                      >
+                        وصف ونبذة الجروب
+                      </label>
+                      <input
+                        id={`gov-desc-${gov.code}`}
+                        type="text"
+                        maxLength={500}
+                        placeholder={`مجتمع رواد الأعمال والشركات الناشئة في ${gov.nameAr}...`}
+                        value={gov.description}
+                        onChange={(e) =>
+                          updateDraft(gov.code, { description: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-white/12 bg-[#04143D] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="mb-1 flex items-center justify-between">
+                        <label
+                          htmlFor={`gov-rules-${gov.code}`}
+                          className="text-[11px] font-medium text-slate-300"
+                        >
+                          قوانين وضوابط الجروب (للنشر في الواتساب)
+                        </label>
+                        {gov.rules.trim() && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopyText(
+                                `rules-${gov.code}`,
+                                `*قوانين جروب ${gov.nameAr} - Gen Z Startup*\n\n${gov.rules}`,
+                              )
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-semibold text-[#FDC903] hover:underline"
+                          >
+                            {copiedKey === `rules-${gov.code}` ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-400" />
+                                <span>تم النسخ</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>نسخ القوانين</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        id={`gov-rules-${gov.code}`}
+                        rows={3}
+                        maxLength={2000}
+                        placeholder="1. الاحترام المتبادل بين الأعضاء..."
+                        value={gov.rules}
+                        onChange={(e) =>
+                          updateDraft(gov.code, { rules: e.target.value })
+                        }
+                        className="w-full resize-none rounded-lg border border-white/12 bg-[#04143D] px-3 py-2 text-xs leading-5 text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`gov-welcome-${gov.code}`}
+                        className="mb-1 block text-[11px] font-medium text-slate-300"
+                      >
+                        رسالة ترحيب خاصة بهذه المحافظة (استخدم{" "}
+                        <code dir="ltr" className="text-[#FDC903]">
+                          {"{name}"}
+                        </code>{" "}
+                        أو اتركه فارغاً لاستخدام القالب العام)
+                      </label>
+                      <textarea
+                        id={`gov-welcome-${gov.code}`}
+                        rows={2}
+                        maxLength={500}
+                        placeholder={`أهلاً بيك يا {name} في جروب ${gov.nameAr}! عرفنا على مشروعك.`}
+                        value={gov.welcomeTemplate}
+                        onChange={(e) =>
+                          updateDraft(gov.code, {
+                            welcomeTemplate: e.target.value,
+                          })
+                        }
+                        className="w-full resize-none rounded-lg border border-white/12 bg-[#04143D] px-3 py-2 text-xs leading-5 text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
       </div>
 
-      {filtered.length === 0 && (
+      {filtered.length === 0 && drafts.length > 0 && (
         <div className="rounded-2xl border border-white/10 bg-[#04143D]/70 p-8 text-center text-sm text-slate-400">
           لا توجد محافظات مطابقة للفلتر الحالي.
         </div>

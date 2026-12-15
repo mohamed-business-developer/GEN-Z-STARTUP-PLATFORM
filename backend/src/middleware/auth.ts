@@ -2,12 +2,19 @@ import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { getJwtSecret } from "../config/env.js";
 import { getPool } from "../db/pool.js";
+import {
+  isSuperAdmin,
+  normalizeAdminRole,
+  type AdminRole,
+  type ScopedAdminIdentity,
+} from "../lib/roles.js";
 
 export interface AdminTokenPayload {
   sub: string;
   email: string;
   name: string;
-  role: string;
+  role: AdminRole;
+  managedGovernorates?: string[];
 }
 
 const UUID_PATTERN =
@@ -16,7 +23,7 @@ const UUID_PATTERN =
 const ADMIN_CACHE_TTL_MS = 15_000;
 const adminLookupCache = new Map<
   string,
-  { admin: AdminTokenPayload; expiresAt: number }
+  { admin: ScopedAdminIdentity; expiresAt: number }
 >();
 
 export function invalidateAdminAuthCache(adminId?: string): void {
@@ -34,8 +41,8 @@ export function signAdminToken(payload: AdminTokenPayload): string {
   });
 }
 
-export function getAuthAdmin(res: Response): AdminTokenPayload | null {
-  const admin = res.locals.admin as AdminTokenPayload | undefined;
+export function getAuthAdmin(res: Response): ScopedAdminIdentity | null {
+  const admin = res.locals.admin as ScopedAdminIdentity | undefined;
   return admin ?? null;
 }
 
@@ -100,8 +107,10 @@ export async function requireAdmin(
       email: string;
       name: string;
       role: string;
+      managed_governorates: string[] | null;
+      is_active: boolean;
     }>(
-      `SELECT id, email, name, role
+      `SELECT id, email, name, role, managed_governorates, is_active
        FROM admins
        WHERE id = $1
        LIMIT 1`,
@@ -118,11 +127,23 @@ export async function requireAdmin(
       return;
     }
 
-    const verifiedAdmin: AdminTokenPayload = {
+    if (!admin.is_active) {
+      adminLookupCache.delete(decoded.sub);
+      res.status(403).json({
+        ok: false,
+        message: "هذا الحساب موقوف حالياً. تواصل مع السوبر أدمن.",
+      });
+      return;
+    }
+
+    const verifiedAdmin: ScopedAdminIdentity = {
       sub: admin.id,
       email: admin.email,
       name: admin.name,
-      role: admin.role,
+      role: normalizeAdminRole(admin.role),
+      managedGovernorates: Array.isArray(admin.managed_governorates)
+        ? admin.managed_governorates
+        : [],
     };
 
     if (adminLookupCache.size >= 50) {
@@ -138,4 +159,20 @@ export async function requireAdmin(
   } catch (error) {
     next(error);
   }
+}
+
+export function requireSuperAdmin(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  const admin = getAuthAdmin(res);
+  if (!admin || !isSuperAdmin(admin)) {
+    res.status(403).json({
+      ok: false,
+      message: "هذه الصلاحية مخصصة لحساب السوبر أدمن فقط.",
+    });
+    return;
+  }
+  next();
 }

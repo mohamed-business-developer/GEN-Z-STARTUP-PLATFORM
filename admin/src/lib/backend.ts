@@ -4,12 +4,29 @@ export type ProjectStage = "idea" | "mvp" | "live";
 export type MemberStatus = "new" | "approved" | "rejected";
 export type MemberSort = "newest" | "oldest" | "name";
 export type CommunityPlatform = "whatsapp" | "discord";
+export type AdminRole = "super_admin" | "group_admin";
+export type GroupContentType = "post" | "resource" | "task";
+export type GroupContentStatus =
+  | "draft"
+  | "scheduled"
+  | "published"
+  | "todo"
+  | "in_progress"
+  | "done";
 
 export interface AdminUser {
   id: string;
   name: string;
   email: string;
-  role: string;
+  role: AdminRole;
+  managedGovernorates: string[];
+}
+
+export interface AdminAccount extends AdminUser {
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  actionsCount: number;
 }
 
 export interface CommunityMember {
@@ -32,9 +49,45 @@ export interface GovernorateGroup {
   nameAr: string;
   inviteUrl: string;
   isActive: boolean;
+  description: string;
+  rules: string;
+  welcomeTemplate: string;
   sortOrder: number;
   membersCount: number;
   updatedAt: string | null;
+}
+
+export interface GroupContentItem {
+  id: string;
+  governorateCode: string;
+  governorateName: string;
+  itemType: GroupContentType;
+  title: string;
+  body: string;
+  resourceUrl: string;
+  category: string;
+  status: GroupContentStatus;
+  scheduledFor: string | null;
+  isPinned: boolean;
+  createdBy: string | null;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string | null;
+  actorName: string;
+  actorEmail: string;
+  actorRole: AdminRole;
+  action: string;
+  entityType: "member" | "governorate" | "content" | "admin" | "settings";
+  entityId: string;
+  governorateCode: string;
+  governorateName: string;
+  summary: string;
+  createdAt: string;
 }
 
 export interface MembersSummary {
@@ -73,14 +126,6 @@ export interface MembersResponse {
   summary?: MembersSummary;
 }
 
-export interface AdminBootstrapResponse {
-  ok: boolean;
-  admin: AdminUser | null;
-  membersData: MembersResponse;
-  settings: CommunitySettings;
-  governorates: GovernorateGroup[];
-}
-
 export interface CommunitySettings {
   registrationOpen: boolean;
   communityPlatform: CommunityPlatform;
@@ -91,6 +136,14 @@ export interface CommunitySettings {
   effectiveInviteUrl: string | null;
   effectiveNotificationEmail: string | null;
   updatedAt: string | null;
+}
+
+export interface AdminBootstrapResponse {
+  ok: boolean;
+  admin: AdminUser | null;
+  membersData: MembersResponse;
+  settings: CommunitySettings;
+  governorates: GovernorateGroup[];
 }
 
 export function buildWhatsAppUrl(
@@ -114,29 +167,29 @@ export function buildWhatsAppUrl(
     : `https://wa.me/${digits}`;
 }
 
-/** Composes the personalized welcome message including the member's governorate group link when active. */
+/** Composes the personalized welcome message preferring governorate-specific template when set. */
 export function composeMemberWelcomeMessage(
   member: Pick<CommunityMember, "fullName" | "governorate" | "governorateName">,
   settings: CommunitySettings | null,
   governorates?: GovernorateGroup[],
 ): { message: string; matchedGroupName: string | null } {
   const firstName = member.fullName.split(" ")[0] || member.fullName;
+  const matchedGroup = governorates?.find((g) => g.code === member.governorate);
+
   const template =
+    matchedGroup?.welcomeTemplate?.trim() ||
     settings?.welcomeMessageTemplate ||
     "أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.";
   let message = template.replaceAll("{name}", firstName);
 
-  const matchedGroup = governorates?.find(
-    (g) =>
-      g.code === member.governorate &&
-      g.isActive &&
-      Boolean(g.inviteUrl.trim()),
-  );
-  const groupUrl =
-    matchedGroup?.inviteUrl.trim() || settings?.effectiveInviteUrl || "";
+  const activeGroupInvite =
+    matchedGroup?.isActive && matchedGroup.inviteUrl.trim()
+      ? matchedGroup.inviteUrl.trim()
+      : "";
+  const groupUrl = activeGroupInvite || settings?.effectiveInviteUrl || "";
 
   if (groupUrl) {
-    const label = matchedGroup
+    const label = activeGroupInvite
       ? `جروب ${member.governorateName}`
       : "جروب المجتمع";
     message += `\nرابط الانضمام لـ${label}: ${groupUrl}`;
@@ -144,7 +197,7 @@ export function composeMemberWelcomeMessage(
 
   return {
     message,
-    matchedGroupName: matchedGroup ? member.governorateName : null,
+    matchedGroupName: activeGroupInvite ? member.governorateName : null,
   };
 }
 

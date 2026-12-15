@@ -32,6 +32,7 @@ import {
 } from "@/lib/constants";
 
 export function MembersSection({
+  isSuperAdmin = true,
   members,
   pagination,
   isLoading,
@@ -64,6 +65,7 @@ export function MembersSection({
   onClearSelection,
   onPageChange,
 }: {
+  isSuperAdmin?: boolean;
   members: CommunityMember[];
   pagination: MembersResponse["pagination"] | undefined;
   isLoading: boolean;
@@ -111,11 +113,13 @@ export function MembersSection({
             code: g.code,
             label: `${g.nameAr} (${g.membersCount})`,
           }))
-        : GOVERNORATE_FALLBACK_LIST.map((g) => ({
-            code: g.code,
-            label: g.nameAr,
-          })),
-    [governorates],
+        : isSuperAdmin
+          ? GOVERNORATE_FALLBACK_LIST.map((g) => ({
+              code: g.code,
+              label: g.nameAr,
+            }))
+          : [],
+    [governorates, isSuperAdmin],
   );
 
   return (
@@ -183,8 +187,10 @@ export function MembersSection({
               onChange={(event) => onGovernorateChange(event.target.value)}
               className="rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none sm:text-sm"
             >
-              <option value="all">كل المحافظات</option>
-              <option value="unspecified">غير محدد</option>
+              <option value="all">
+                {isSuperAdmin ? "كل المحافظات" : "كل جروباتي"}
+              </option>
+              {isSuperAdmin && <option value="unspecified">غير محدد</option>}
               {governorateSelectOptions.map((opt) => (
                 <option key={opt.code} value={opt.code}>
                   {opt.label}
