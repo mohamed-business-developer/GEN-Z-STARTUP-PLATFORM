@@ -362,14 +362,13 @@ export const updateSettingsSchema = z.object({
 });
 
 export const ADMIN_ROLES = ["super_admin", "group_admin"] as const;
-export const CONTENT_TYPES = ["post", "resource", "task"] as const;
-export const CONTENT_STATUSES = [
-  "draft",
-  "scheduled",
-  "published",
-  "todo",
-  "in_progress",
-  "done",
+export const TASK_KINDS = ["task", "target"] as const;
+export const TASK_PRIORITIES = ["low", "medium", "high", "urgent"] as const;
+export const TASK_STATUSES = ["todo", "in_progress", "review", "done"] as const;
+export const TASK_METRIC_TYPES = [
+  "manual",
+  "members_total",
+  "members_approved",
 ] as const;
 
 export const updateGovernoratesSchema = z.object({
@@ -487,17 +486,22 @@ export const updateAdminSchema = z
     { message: "لا توجد بيانات للتحديث." },
   );
 
-export const contentQuerySchema = z.object({
+export const taskQuerySchema = z.object({
+  assignedTo: z.string().trim().optional().default("all"),
   governorate: z
     .enum(["all", ...GOVERNORATE_CODES])
     .optional()
     .default("all"),
-  itemType: z
-    .enum(["all", ...CONTENT_TYPES])
+  itemKind: z
+    .enum(["all", ...TASK_KINDS])
     .optional()
     .default("all"),
   status: z
-    .enum(["all", ...CONTENT_STATUSES])
+    .enum(["all", ...TASK_STATUSES])
+    .optional()
+    .default("all"),
+  priority: z
+    .enum(["all", ...TASK_PRIORITIES])
     .optional()
     .default("all"),
   search: z
@@ -508,45 +512,44 @@ export const contentQuerySchema = z.object({
     .transform((v) => stripControlChars(v).trim()),
 });
 
-function isOptionalHttpUrl(v: string): boolean {
-  if (!v) return true;
-  try {
-    const parsed = new URL(v);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
-export const createContentSchema = z.object({
-  governorateCode: z.enum(["all", ...GOVERNORATE_CODES]),
-  itemType: z.enum(CONTENT_TYPES),
+export const createTaskSchema = z.object({
+  itemKind: z.enum(TASK_KINDS),
   title: z
-    .string({ required_error: "العنوان مطلوب." })
+    .string({ required_error: "عنوان المهمة أو التارجت مطلوب." })
     .transform((v) => stripControlChars(v).trim())
     .refine((v) => v.length >= 2, "العنوان يجب أن يكون حرفين على الأقل.")
     .refine((v) => v.length <= 160, "العنوان طويل جداً (الحد الأقصى 160 حرفاً)."),
-  body: z
+  description: z
     .string()
-    .max(4000, "النص طويل جداً.")
+    .max(2000, "الوصف طويل جداً.")
     .optional()
     .default("")
     .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n")),
-  resourceUrl: z
+  governorateCode: z.enum(["all", ...GOVERNORATE_CODES]),
+  assignedTo: z
     .string()
-    .trim()
-    .max(500, "الرابط طويل جداً.")
+    .uuid("معرّف المشرف المسند إليه غير صالح.")
+    .optional()
+    .nullable()
+    .default(null),
+  priority: z.enum(TASK_PRIORITIES).optional().default("medium"),
+  status: z.enum(TASK_STATUSES).optional().default("todo"),
+  metricType: z.enum(TASK_METRIC_TYPES).optional().default("manual"),
+  targetValue: z.coerce
+    .number()
+    .int()
+    .min(1, "القيمة المستهدفة يجب أن تكون 1 على الأقل.")
+    .max(1_000_000)
+    .optional()
+    .default(1),
+  currentValue: z.coerce.number().int().min(0).max(1_000_000).optional().default(0),
+  targetUnit: z
+    .string()
+    .max(40, "وحدة القياس طويلة جداً.")
     .optional()
     .default("")
-    .refine(isOptionalHttpUrl, "الرابط يجب أن يبدأ بـ https:// أو http://."),
-  category: z
-    .string()
-    .max(40)
-    .optional()
-    .default("general")
-    .transform((v) => stripControlChars(v).trim() || "general"),
-  status: z.enum(CONTENT_STATUSES).optional().default("draft"),
-  scheduledFor: z
+    .transform((v) => stripControlChars(v).trim()),
+  dueDate: z
     .string()
     .optional()
     .nullable()
@@ -555,38 +558,45 @@ export const createContentSchema = z.object({
       const date = new Date(v);
       return Number.isNaN(date.getTime()) ? "INVALID" : date.toISOString();
     })
-    .refine((v) => v !== "INVALID", "تاريخ الجدولة غير صالح."),
-  isPinned: z.boolean().optional().default(false),
+    .refine((v) => v !== "INVALID", "تاريخ التسليم غير صالح."),
 });
 
-export const updateContentSchema = z
+export const updateTaskSchema = z
   .object({
-    governorateCode: z.enum(["all", ...GOVERNORATE_CODES]).optional(),
-    itemType: z.enum(CONTENT_TYPES).optional(),
+    itemKind: z.enum(TASK_KINDS).optional(),
     title: z
       .string()
       .transform((v) => stripControlChars(v).trim())
       .refine((v) => v.length >= 2, "العنوان يجب أن يكون حرفين على الأقل.")
       .refine((v) => v.length <= 160, "العنوان طويل جداً.")
       .optional(),
-    body: z
+    description: z
       .string()
-      .max(4000, "النص طويل جداً.")
+      .max(2000, "الوصف طويل جداً.")
       .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n"))
       .optional(),
-    resourceUrl: z
+    governorateCode: z.enum(["all", ...GOVERNORATE_CODES]).optional(),
+    assignedTo: z
       .string()
-      .trim()
-      .max(500, "الرابط طويل جداً.")
-      .refine(isOptionalHttpUrl, "الرابط يجب أن يبدأ بـ https:// أو http://.")
-      .optional(),
-    category: z
+      .uuid("معرّف المشرف غير صالح.")
+      .optional()
+      .nullable(),
+    priority: z.enum(TASK_PRIORITIES).optional(),
+    status: z.enum(TASK_STATUSES).optional(),
+    metricType: z.enum(TASK_METRIC_TYPES).optional(),
+    targetValue: z.coerce.number().int().min(1).max(1_000_000).optional(),
+    currentValue: z.coerce.number().int().min(0).max(1_000_000).optional(),
+    targetUnit: z
       .string()
       .max(40)
-      .transform((v) => stripControlChars(v).trim() || "general")
+      .transform((v) => stripControlChars(v).trim())
       .optional(),
-    status: z.enum(CONTENT_STATUSES).optional(),
-    scheduledFor: z
+    completionNotes: z
+      .string()
+      .max(2000, "ملاحظات التنفيذ طويلة جداً.")
+      .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n"))
+      .optional(),
+    dueDate: z
       .string()
       .optional()
       .nullable()
@@ -596,26 +606,29 @@ export const updateContentSchema = z
         const date = new Date(v);
         return Number.isNaN(date.getTime()) ? "INVALID" : date.toISOString();
       })
-      .refine((v) => v !== "INVALID", "تاريخ الجدولة غير صالح."),
-    isPinned: z.boolean().optional(),
+      .refine((v) => v !== "INVALID", "تاريخ التسليم غير صالح."),
   })
   .refine(
     (data) =>
-      data.governorateCode !== undefined ||
-      data.itemType !== undefined ||
+      data.itemKind !== undefined ||
       data.title !== undefined ||
-      data.body !== undefined ||
-      data.resourceUrl !== undefined ||
-      data.category !== undefined ||
+      data.description !== undefined ||
+      data.governorateCode !== undefined ||
+      data.assignedTo !== undefined ||
+      data.priority !== undefined ||
       data.status !== undefined ||
-      data.scheduledFor !== undefined ||
-      data.isPinned !== undefined,
+      data.metricType !== undefined ||
+      data.targetValue !== undefined ||
+      data.currentValue !== undefined ||
+      data.targetUnit !== undefined ||
+      data.completionNotes !== undefined ||
+      data.dueDate !== undefined,
     { message: "لا توجد بيانات للتحديث." },
   );
 
 export const auditLogQuerySchema = z.object({
   entityType: z
-    .enum(["all", "member", "governorate", "content", "admin", "settings"])
+    .enum(["all", "member", "governorate", "task", "admin", "settings"])
     .optional()
     .default("all"),
   governorate: z

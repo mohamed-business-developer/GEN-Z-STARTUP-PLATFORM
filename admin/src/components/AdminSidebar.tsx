@@ -3,7 +3,7 @@
 import Image from "next/image";
 import {
   Activity,
-  FileText,
+  ClipboardList,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -19,7 +19,7 @@ import type { AdminUser } from "@/lib/backend";
 export type AdminTab =
   | "overview"
   | "members"
-  | "content"
+  | "tasks"
   | "governorates"
   | "admins"
   | "audit"
@@ -64,7 +64,11 @@ export function AdminSidebar({
       icon: Users,
       badge: newMembersCount,
     },
-    { id: "content", label: "الجروب والمحتوى", icon: FileText },
+    {
+      id: "tasks",
+      label: isSuper ? "المهام والأهداف" : "مهامي وأهدافي",
+      icon: ClipboardList,
+    },
     {
       id: "governorates",
       label: isSuper ? "جروبات المحافظات" : "إعدادات جروباتي",
@@ -107,7 +111,7 @@ export function AdminSidebar({
               className="h-9 w-auto object-contain"
             />
             <p className="mt-1.5 text-[11px] font-medium text-slate-400">
-              {isSuper ? "بوابة السوبر أدمن" : "لوحة إدارة الجروب والمحتوى"}
+              {isSuper ? "بوابة السوبر أدمن" : "لوحة إدارة الجروب والمهام"}
             </p>
           </div>
           {onCloseMobile && (

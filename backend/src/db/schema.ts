@@ -111,28 +111,37 @@ ALTER TABLE governorate_groups
 ALTER TABLE governorate_groups
   ADD COLUMN IF NOT EXISTS welcome_template TEXT NOT NULL DEFAULT '';
 
-CREATE TABLE IF NOT EXISTS group_content_items (
+DROP TABLE IF EXISTS group_content_items;
+
+CREATE TABLE IF NOT EXISTS group_tasks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  governorate_code TEXT NOT NULL DEFAULT 'all',
-  item_type TEXT NOT NULL CHECK (item_type IN ('post', 'resource', 'task')),
+  item_kind TEXT NOT NULL DEFAULT 'task' CHECK (item_kind IN ('task', 'target')),
   title TEXT NOT NULL,
-  body TEXT NOT NULL DEFAULT '',
-  resource_url TEXT NOT NULL DEFAULT '',
-  category TEXT NOT NULL DEFAULT 'general',
-  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'scheduled', 'published', 'todo', 'in_progress', 'done')),
-  scheduled_for TIMESTAMPTZ,
-  is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  description TEXT NOT NULL DEFAULT '',
+  governorate_code TEXT NOT NULL DEFAULT 'all',
+  assigned_to UUID REFERENCES admins(id) ON DELETE CASCADE,
+  priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+  status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'review', 'done')),
+  metric_type TEXT NOT NULL DEFAULT 'manual' CHECK (metric_type IN ('manual', 'members_total', 'members_approved')),
+  target_value INTEGER NOT NULL DEFAULT 1,
+  current_value INTEGER NOT NULL DEFAULT 0,
+  target_unit TEXT NOT NULL DEFAULT '',
+  completion_notes TEXT NOT NULL DEFAULT '',
+  due_date TIMESTAMPTZ,
   created_by UUID REFERENCES admins(id) ON DELETE SET NULL,
   created_by_name TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_group_content_gov_type
-  ON group_content_items (governorate_code, item_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_group_tasks_assigned
+  ON group_tasks (assigned_to, status, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_group_content_scheduled
-  ON group_content_items (scheduled_for ASC NULLS LAST);
+CREATE INDEX IF NOT EXISTS idx_group_tasks_gov
+  ON group_tasks (governorate_code, item_kind);
+
+CREATE INDEX IF NOT EXISTS idx_group_tasks_due
+  ON group_tasks (due_date ASC NULLS LAST);
 
 CREATE TABLE IF NOT EXISTS admin_audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

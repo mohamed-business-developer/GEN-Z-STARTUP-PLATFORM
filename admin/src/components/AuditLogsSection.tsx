@@ -15,7 +15,7 @@ import { formatArabicDate, GOVERNORATE_FALLBACK_LIST } from "@/lib/constants";
 const ENTITY_LABELS: Record<string, string> = {
   member: "الأعضاء",
   governorate: "جروبات المحافظات",
-  content: "الجروب والمحتوى",
+  task: "المهام والأهداف",
   admin: "حسابات الإدارة",
   settings: "الإعدادات العامة",
 };
@@ -153,7 +153,7 @@ export function AuditLogsSection({
           >
             <option value="all">كل الأقسام</option>
             <option value="member">الأعضاء</option>
-            <option value="content">الجروب والمحتوى</option>
+            <option value="task">المهام والأهداف</option>
             <option value="governorate">جروبات المحافظات</option>
             <option value="admin">حسابات الإدارة</option>
             <option value="settings">الإعدادات العامة</option>

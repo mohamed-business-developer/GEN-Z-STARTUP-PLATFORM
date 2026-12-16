@@ -38,13 +38,13 @@ import {
   requireSuperAdmin,
 } from "../middleware/auth.js";
 import { adminAccountsRouter } from "./adminAccounts.js";
-import { groupContentRouter } from "./groupContent.js";
+import { groupTasksRouter } from "./groupTasks.js";
 
 export const adminRouter = Router();
 
 adminRouter.use(requireAdmin);
 adminRouter.use("/admins", adminAccountsRouter);
-adminRouter.use("/content", groupContentRouter);
+adminRouter.use("/tasks", groupTasksRouter);
 
 interface MemberRow {
   id: string;

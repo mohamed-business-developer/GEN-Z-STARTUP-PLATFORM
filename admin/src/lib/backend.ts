@@ -5,14 +5,10 @@ export type MemberStatus = "new" | "approved" | "rejected";
 export type MemberSort = "newest" | "oldest" | "name";
 export type CommunityPlatform = "whatsapp" | "discord";
 export type AdminRole = "super_admin" | "group_admin";
-export type GroupContentType = "post" | "resource" | "task";
-export type GroupContentStatus =
-  | "draft"
-  | "scheduled"
-  | "published"
-  | "todo"
-  | "in_progress"
-  | "done";
+export type TaskKind = "task" | "target";
+export type TaskPriority = "low" | "medium" | "high" | "urgent";
+export type TaskStatus = "todo" | "in_progress" | "review" | "done";
+export type TaskMetricType = "manual" | "members_total" | "members_approved";
 
 export interface AdminUser {
   id: string;
@@ -57,22 +53,38 @@ export interface GovernorateGroup {
   updatedAt: string | null;
 }
 
-export interface GroupContentItem {
+export interface GroupTaskItem {
   id: string;
+  itemKind: TaskKind;
+  title: string;
+  description: string;
   governorateCode: string;
   governorateName: string;
-  itemType: GroupContentType;
-  title: string;
-  body: string;
-  resourceUrl: string;
-  category: string;
-  status: GroupContentStatus;
-  scheduledFor: string | null;
-  isPinned: boolean;
+  assignedTo: string | null;
+  assignedToName: string;
+  assignedToEmail: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  metricType: TaskMetricType;
+  targetValue: number;
+  currentValue: number;
+  rawCurrentValue: number;
+  targetUnit: string;
+  progressPct: number;
+  completionNotes: string;
+  dueDate: string | null;
   createdBy: string | null;
   createdByName: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TaskAssigneeOption {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminRole;
+  managedGovernorates: string[];
 }
 
 export interface AuditLogEntry {
@@ -82,7 +94,7 @@ export interface AuditLogEntry {
   actorEmail: string;
   actorRole: AdminRole;
   action: string;
-  entityType: "member" | "governorate" | "content" | "admin" | "settings";
+  entityType: "member" | "governorate" | "task" | "admin" | "settings";
   entityId: string;
   governorateCode: string;
   governorateName: string;

@@ -32,10 +32,10 @@ const MembersSection = dynamic(
   { loading: () => <SectionLoadingFallback /> },
 );
 
-const ContentWorkspaceSection = dynamic(
+const TasksTargetsSection = dynamic(
   () =>
-    import("@/components/ContentWorkspaceSection").then(
-      (m) => m.ContentWorkspaceSection,
+    import("@/components/TasksTargetsSection").then(
+      (m) => m.TasksTargetsSection,
     ),
   { loading: () => <SectionLoadingFallback /> },
 );
@@ -83,7 +83,7 @@ const SUPER_ONLY_TABS: AdminTab[] = ["admins", "audit", "settings"];
 const VALID_TABS: AdminTab[] = [
   "overview",
   "members",
-  "content",
+  "tasks",
   "governorates",
   "admins",
   "audit",
@@ -121,10 +121,10 @@ const TAB_HEADER_META: Record<AdminTab, { title: string; subtitle: string }> =
       title: "دليل وإدارة الأعضاء",
       subtitle: "بحث، فلترة، تعديل البيانات، والقرارات الفردية والجماعية",
     },
-    content: {
-      title: "نظام إدارة الجروب والمحتوى",
+    tasks: {
+      title: "إدارة المهام والأهداف",
       subtitle:
-        "تجهيز وجدولة منشورات الواتساب، تقويم المحتوى، المصادر، ومهام الجروب",
+        "توزيع الـ Tasks والـ Targets على مسؤولي الجروبات ومتابعة نسب الإنجاز",
     },
     governorates: {
       title: "إدارة جروبات المحافظات",
@@ -867,8 +867,8 @@ export function AdminDashboard({
             />
           )}
 
-          {activeTab === "content" && (
-            <ContentWorkspaceSection
+          {activeTab === "tasks" && (
+            <TasksTargetsSection
               admin={admin}
               governorates={governorates}
             />

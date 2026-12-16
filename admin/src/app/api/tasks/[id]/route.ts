@@ -3,12 +3,12 @@ import { isValidUuid, proxyAdminRequest } from "@/lib/auth";
 
 export async function PATCH(
   request: NextRequest,
-  context: RouteContext<"/api/content/[id]">,
+  context: RouteContext<"/api/tasks/[id]">,
 ) {
   const { id } = await context.params;
   if (!isValidUuid(id)) {
     return Response.json(
-      { ok: false, message: "معرّف المحتوى غير صالح." },
+      { ok: false, message: "معرّف المهمة غير صالح." },
       { status: 400 },
     );
   }
@@ -24,7 +24,7 @@ export async function PATCH(
   }
 
   return proxyAdminRequest(
-    `/api/admin/content/${encodeURIComponent(id)}`,
+    `/api/admin/tasks/${encodeURIComponent(id)}`,
     {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -35,18 +35,18 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  context: RouteContext<"/api/content/[id]">,
+  context: RouteContext<"/api/tasks/[id]">,
 ) {
   const { id } = await context.params;
   if (!isValidUuid(id)) {
     return Response.json(
-      { ok: false, message: "معرّف المحتوى غير صالح." },
+      { ok: false, message: "معرّف المهمة غير صالح." },
       { status: 400 },
     );
   }
 
   return proxyAdminRequest(
-    `/api/admin/content/${encodeURIComponent(id)}`,
+    `/api/admin/tasks/${encodeURIComponent(id)}`,
     { method: "DELETE" },
     request,
   );

@@ -4,7 +4,7 @@ import { getPool } from "./pool.js";
 export interface AuditEntryInput {
   actor: ScopedAdminIdentity;
   action: string;
-  entityType: "member" | "governorate" | "content" | "admin" | "settings";
+  entityType: "member" | "governorate" | "task" | "admin" | "settings";
   entityId?: string;
   governorateCode?: string;
   summary: string;
