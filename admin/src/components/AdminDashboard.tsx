@@ -10,10 +10,12 @@ import type {
   AdminUser,
   CommunityMember,
   CommunitySettings,
+  FollowUpStatus,
   MemberSort,
   MemberStatus,
   MembersResponse,
   ProjectStage,
+  WhatsAppTemplateKey,
 } from "@/lib/backend";
 import { downloadMembersCsv } from "@/lib/csv";
 
@@ -91,6 +93,13 @@ const VALID_STATUSES: Array<"all" | MemberStatus> = [
   "approved",
   "rejected",
 ];
+const VALID_FOLLOW_UPS: Array<"all" | FollowUpStatus> = [
+  "all",
+  "pending",
+  "contacted",
+  "invited",
+  "joined",
+];
 const VALID_SORTS: MemberSort[] = ["newest", "oldest", "name"];
 
 function parseEnumParam<T extends string>(
@@ -166,6 +175,13 @@ export function AdminDashboard({
     VALID_STATUSES,
     "all",
   );
+  const initialFollowUp = parseEnumParam(
+    searchParams.get("followUp"),
+    VALID_FOLLOW_UPS,
+    "all",
+  );
+  const initialAssignedTo = searchParams.get("assignedTo")?.trim() || "all";
+  const initialTag = searchParams.get("tag")?.trim() || "";
   const initialSort = parseEnumParam(
     searchParams.get("sort"),
     VALID_SORTS,
@@ -185,6 +201,11 @@ export function AdminDashboard({
     useState<"all" | ProjectStage>(initialStage);
   const [statusFilter, setStatusFilter] =
     useState<"all" | MemberStatus>(initialStatus);
+  const [followUpFilter, setFollowUpFilter] =
+    useState<"all" | FollowUpStatus>(initialFollowUp);
+  const [assignedToFilter, setAssignedToFilter] =
+    useState<string>(initialAssignedTo);
+  const [tagFilter, setTagFilter] = useState<string>(initialTag);
   const [sortOrder, setSortOrder] = useState<MemberSort>(initialSort);
   const [page, setPage] = useState(initialPage);
 
@@ -197,6 +218,7 @@ export function AdminDashboard({
   const [reloadKey, setReloadKey] = useState(0);
   const [resolvedKey, setResolvedKey] = useState(initialQueryKey ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<string | null>(null);
 
   const hasInitialConfigRef = useRef(Boolean(initialSettings));
   const lastFetchedReloadKeyRef = useRef(0);
@@ -209,12 +231,15 @@ export function AdminDashboard({
   const [drawerMember, setDrawerMember] = useState<CommunityMember | null>(
     null,
   );
+  const [drawerInitialTab, setDrawerInitialTab] = useState<
+    "overview" | "outreach" | "activity"
+  >("overview");
   const [showAddMember, setShowAddMember] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
-  const queryKey = `${page}:${stageFilter}:${statusFilter}:${sortOrder}:${debouncedSearch}:${reloadKey}`;
+  const queryKey = `${page}:${stageFilter}:${statusFilter}:${followUpFilter}:${assignedToFilter}:${tagFilter}:${sortOrder}:${debouncedSearch}:${reloadKey}`;
   const isLoading = resolvedKey !== queryKey;
 
   const syncUrl = useCallback(
@@ -222,6 +247,9 @@ export function AdminDashboard({
       tab?: AdminTab;
       stage?: "all" | ProjectStage;
       status?: "all" | MemberStatus;
+      followUp?: "all" | FollowUpStatus;
+      assignedTo?: string;
+      tag?: string;
       sort?: MemberSort;
       search?: string;
       page?: number;
@@ -231,6 +259,9 @@ export function AdminDashboard({
         tab: overrides?.tab ?? activeTab,
         stage: overrides?.stage ?? stageFilter,
         status: overrides?.status ?? statusFilter,
+        followUp: overrides?.followUp ?? followUpFilter,
+        assignedTo: overrides?.assignedTo ?? assignedToFilter,
+        tag: (overrides?.tag ?? tagFilter).trim(),
         sort: overrides?.sort ?? sortOrder,
         search: (overrides?.search ?? debouncedSearch).trim(),
         page: overrides?.page ?? page,
@@ -240,6 +271,9 @@ export function AdminDashboard({
       if (next.tab !== "overview") params.set("tab", next.tab);
       if (next.stage !== "all") params.set("stage", next.stage);
       if (next.status !== "all") params.set("status", next.status);
+      if (next.followUp !== "all") params.set("followUp", next.followUp);
+      if (next.assignedTo !== "all") params.set("assignedTo", next.assignedTo);
+      if (next.tag) params.set("tag", next.tag);
       if (next.sort !== "newest") params.set("sort", next.sort);
       if (next.search) params.set("search", next.search);
       if (next.page > 1) params.set("page", String(next.page));
@@ -252,11 +286,14 @@ export function AdminDashboard({
     },
     [
       activeTab,
+      assignedToFilter,
       debouncedSearch,
+      followUpFilter,
       page,
       sortOrder,
       stageFilter,
       statusFilter,
+      tagFilter,
     ],
   );
 
@@ -287,9 +324,14 @@ export function AdminDashboard({
           limit: "20",
           stage: stageFilter,
           status: statusFilter,
+          followUp: followUpFilter,
+          assignedTo: assignedToFilter,
           sort: sortOrder,
           includeSummary: needsSummary ? "true" : "false",
         });
+        if (tagFilter) {
+          params.set("tag", tagFilter);
+        }
         if (debouncedSearch) {
           params.set("search", debouncedSearch);
         }
@@ -343,6 +385,9 @@ export function AdminDashboard({
     page,
     stageFilter,
     statusFilter,
+    followUpFilter,
+    assignedToFilter,
+    tagFilter,
     sortOrder,
     debouncedSearch,
     reloadKey,
@@ -396,39 +441,81 @@ export function AdminDashboard({
     syncUrl({ tab: nextTab });
   }
 
-  async function handleStatusChange(
+  async function handleQuickMemberPatch(
     memberId: string,
-    nextStatus: MemberStatus,
+    patch: Partial<{
+      status: MemberStatus;
+      followUpStatus: FollowUpStatus;
+      assignedTo: string | null;
+      tags: string[];
+    }>,
   ) {
     setUpdatingId(memberId);
     setError(null);
+    setActionBanner(null);
     try {
       const response = await fetch(`/api/members/${memberId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify(patch),
       });
 
       const json = (await response.json()) as {
         ok?: boolean;
         message?: string;
+        member?: CommunityMember;
       };
       if (!response.ok || !json.ok) {
-        setError(json.message ?? "تعذر تحديث حالة العضو.");
+        setError(json.message ?? "تعذر تنفيذ الإجراء على العضو.");
         return;
       }
 
+      if (json.member && drawerMember?.id === memberId) {
+        setDrawerMember(json.member);
+      }
       triggerReload();
     } catch {
-      setError("حصل خطأ أثناء تحديث الحالة.");
+      setError("حصل خطأ أثناء تنفيذ الإجراء على العضو.");
     } finally {
       setUpdatingId(null);
+    }
+  }
+
+  async function handleRecordContact(
+    memberId: string,
+    channel: "whatsapp" | "email" | "note",
+    templateKey?: WhatsAppTemplateKey,
+    followUpStatus?: FollowUpStatus,
+  ) {
+    try {
+      const response = await fetch(`/api/members/${memberId}/contact`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channel,
+          templateKey: templateKey ?? "",
+          ...(followUpStatus ? { followUpStatus } : {}),
+        }),
+      });
+      const json = (await response.json()) as {
+        ok?: boolean;
+        member?: CommunityMember;
+      };
+      if (response.ok && json.ok && json.member) {
+        if (drawerMember?.id === memberId) {
+          setDrawerMember(json.member);
+        }
+        triggerReload();
+      }
+    } catch {
+      // Non-blocking telemetry
     }
   }
 
   async function handleDelete(memberId: string) {
     setUpdatingId(memberId);
     setError(null);
+    setActionBanner(null);
     try {
       const response = await fetch(`/api/members/${memberId}`, {
         method: "DELETE",
@@ -453,15 +540,21 @@ export function AdminDashboard({
     }
   }
 
-  async function handleBulkStatus(nextStatus: MemberStatus) {
+  async function runBulkAction(
+    endpoint: string,
+    body: Record<string, unknown>,
+    fallbackError: string,
+    successText?: string,
+  ) {
     if (selectedIds.length === 0) return;
     setIsBulkWorking(true);
     setError(null);
+    setActionBanner(null);
     try {
-      const response = await fetch("/api/members/bulk-status", {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: selectedIds, status: nextStatus }),
+        body: JSON.stringify(body),
       });
 
       const json = (await response.json()) as {
@@ -469,47 +562,69 @@ export function AdminDashboard({
         message?: string;
       };
       if (!response.ok || !json.ok) {
-        setError(json.message ?? "تعذر تنفيذ التحديث الجماعي.");
+        setError(json.message ?? fallbackError);
         return;
       }
 
+      const feedback = json.message || successText || null;
+      if (feedback) {
+        setActionBanner(feedback);
+      }
       setSelectedIds([]);
+      setConfirmBulkDelete(false);
       triggerReload();
     } catch {
-      setError("حصل خطأ أثناء التحديث الجماعي.");
+      setError(fallbackError);
     } finally {
       setIsBulkWorking(false);
     }
   }
 
+  async function handleBulkStatus(nextStatus: MemberStatus) {
+    await runBulkAction(
+      "/api/members/bulk-status",
+      { ids: selectedIds, status: nextStatus },
+      "تعذر تنفيذ التحديث الجماعي.",
+    );
+  }
+
+  async function handleBulkFollowUp(nextFollowUp: FollowUpStatus) {
+    await runBulkAction(
+      "/api/members/bulk-follow-up",
+      { ids: selectedIds, followUpStatus: nextFollowUp },
+      "تعذر تحديث حالة المتابعة جماعياً.",
+    );
+  }
+
+  async function handleBulkAssign(nextAdminId: string | null) {
+    await runBulkAction(
+      "/api/members/bulk-assign",
+      { ids: selectedIds, assignedTo: nextAdminId },
+      "تعذر إسناد المتابعة جماعياً.",
+    );
+  }
+
+  async function handleBulkEmail(preset: "welcome" | "follow_up") {
+    await runBulkAction(
+      "/api/members/bulk-email",
+      { ids: selectedIds.slice(0, 25), preset },
+      "تعذر إرسال البريد الجماعي.",
+      "تم إرسال البريد الجماعي بنجاح.",
+    );
+  }
+
   async function handleBulkDelete() {
-    if (selectedIds.length === 0) return;
-    setIsBulkWorking(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/members/bulk-delete", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: selectedIds }),
-      });
+    await runBulkAction(
+      "/api/members/bulk-delete",
+      { ids: selectedIds },
+      "تعذر تنفيذ الحذف الجماعي.",
+    );
+  }
 
-      const json = (await response.json()) as {
-        ok?: boolean;
-        message?: string;
-      };
-      if (!response.ok || !json.ok) {
-        setError(json.message ?? "تعذر تنفيذ الحذف الجماعي.");
-        return;
-      }
-
-      setSelectedIds([]);
-      setConfirmBulkDelete(false);
-      triggerReload();
-    } catch {
-      setError("حصل خطأ أثناء الحذف الجماعي.");
-    } finally {
-      setIsBulkWorking(false);
-    }
+  function handleExportSelectedCsv() {
+    const selectedMembers = members.filter((m) => selectedIds.includes(m.id));
+    if (selectedMembers.length === 0) return;
+    downloadMembersCsv(selectedMembers);
   }
 
   async function handleExportCsv() {
@@ -519,8 +634,13 @@ export function AdminDashboard({
       const params = new URLSearchParams({
         stage: stageFilter,
         status: statusFilter,
+        followUp: followUpFilter,
+        assignedTo: assignedToFilter,
         sort: sortOrder,
       });
+      if (tagFilter) {
+        params.set("tag", tagFilter);
+      }
       if (debouncedSearch) {
         params.set("search", debouncedSearch);
       }
@@ -683,6 +803,19 @@ export function AdminDashboard({
             </div>
           )}
 
+          {actionBanner && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/12 px-4 py-3 text-xs text-emerald-200 sm:text-sm">
+              <span>{actionBanner}</span>
+              <button
+                type="button"
+                onClick={() => setActionBanner(null)}
+                className="cursor-pointer text-xs underline"
+              >
+                إغلاق
+              </button>
+            </div>
+          )}
+
           {activeTab === "overview" && (
             <OverviewSection
               summary={summary}
@@ -693,9 +826,12 @@ export function AdminDashboard({
                 setActiveTab("members");
                 syncUrl({ tab: "members", status: nextStatus, page: 1 });
               }}
-              onSelectMember={(member) => setDrawerMember(member)}
+              onSelectMember={(member) => {
+                setDrawerInitialTab("overview");
+                setDrawerMember(member);
+              }}
               onQuickApprove={(memberId) =>
-                void handleStatusChange(memberId, "approved")
+                void handleQuickMemberPatch(memberId, { status: "approved" })
               }
             />
           )}
@@ -709,7 +845,11 @@ export function AdminDashboard({
               searchInput={searchInput}
               stageFilter={stageFilter}
               statusFilter={statusFilter}
+              followUpFilter={followUpFilter}
+              assignedToFilter={assignedToFilter}
+              tagFilter={tagFilter}
               sortOrder={sortOrder}
+              moderators={summary?.moderators ?? []}
               settings={settings}
               selectedIds={selectedIds}
               updatingId={updatingId}
@@ -726,6 +866,21 @@ export function AdminDashboard({
                 setPage(1);
                 syncUrl({ status: val, page: 1 });
               }}
+              onFollowUpChange={(val) => {
+                setFollowUpFilter(val);
+                setPage(1);
+                syncUrl({ followUp: val, page: 1 });
+              }}
+              onAssignedToChange={(val) => {
+                setAssignedToFilter(val);
+                setPage(1);
+                syncUrl({ assignedTo: val, page: 1 });
+              }}
+              onTagChange={(val) => {
+                setTagFilter(val);
+                setPage(1);
+                syncUrl({ tag: val, page: 1 });
+              }}
               onSortChange={(val) => {
                 setSortOrder(val);
                 setPage(1);
@@ -736,16 +891,25 @@ export function AdminDashboard({
                 setDebouncedSearch("");
                 setStageFilter("all");
                 setStatusFilter("all");
+                setFollowUpFilter("all");
+                setAssignedToFilter("all");
+                setTagFilter("");
                 setPage(1);
                 syncUrl({
                   search: "",
                   stage: "all",
                   status: "all",
+                  followUp: "all",
+                  assignedTo: "all",
+                  tag: "",
                   page: 1,
                 });
               }}
               onOpenAddMember={() => setShowAddMember(true)}
-              onSelectMember={(member) => setDrawerMember(member)}
+              onSelectMember={(member, tab = "overview") => {
+                setDrawerInitialTab(tab);
+                setDrawerMember(member);
+              }}
               onToggleRow={(id) =>
                 setSelectedIds((prev) =>
                   prev.includes(id)
@@ -759,10 +923,25 @@ export function AdminDashboard({
                   members.every((m) => selectedIds.includes(m.id));
                 setSelectedIds(allSelected ? [] : members.map((m) => m.id));
               }}
-              onStatusUpdate={(memberId, nextStatus) =>
-                void handleStatusChange(memberId, nextStatus)
+              onQuickPatch={(memberId, patch) =>
+                void handleQuickMemberPatch(memberId, patch)
+              }
+              onQuickDelete={(memberId) => void handleDelete(memberId)}
+              onRecordContact={(memberId, channel, templateKey, followUp) =>
+                void handleRecordContact(
+                  memberId,
+                  channel,
+                  templateKey,
+                  followUp,
+                )
               }
               onBulkStatus={(nextStatus) => void handleBulkStatus(nextStatus)}
+              onBulkFollowUp={(nextFollowUp) =>
+                void handleBulkFollowUp(nextFollowUp)
+              }
+              onBulkAssign={(nextAdminId) => void handleBulkAssign(nextAdminId)}
+              onBulkEmail={(preset) => void handleBulkEmail(preset)}
+              onExportSelected={handleExportSelectedCsv}
               onConfirmBulkDeleteChange={setConfirmBulkDelete}
               onBulkDelete={() => void handleBulkDelete()}
               onClearSelection={() => {
@@ -797,8 +976,10 @@ export function AdminDashboard({
 
       {drawerMember && (
         <MemberDetailDrawer
-          key={drawerMember.id}
+          key={`${drawerMember.id}:${drawerInitialTab}`}
           member={drawerMember}
+          initialTab={drawerInitialTab}
+          moderators={summary?.moderators ?? []}
           settings={settings}
           onClose={() => setDrawerMember(null)}
           onUpdated={(updated) => {

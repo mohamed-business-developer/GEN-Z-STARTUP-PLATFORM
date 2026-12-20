@@ -1,27 +1,234 @@
 "use client";
 
+import { useState } from "react";
 import {
+  Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   FileText,
   Loader2,
+  Mail,
   MessageCircle,
   RotateCcw,
   Search,
+  Send,
   SlidersHorizontal,
+  Tag,
   Trash2,
+  UserCheck,
   UserPlus,
+  X,
+  XCircle,
 } from "lucide-react";
 import {
   buildPersonalizedWhatsAppUrl,
   type CommunityMember,
   type CommunitySettings,
+  type FollowUpStatus,
   type MemberSort,
   type MemberStatus,
   type MembersResponse,
+  type ModeratorOption,
   type ProjectStage,
+  type WhatsAppTemplateKey,
 } from "@/lib/backend";
-import { formatArabicDate, STAGE_LABELS, STATUS_META } from "@/lib/constants";
+import {
+  FOLLOW_UP_META,
+  FOLLOW_UP_OPTIONS,
+  formatArabicDate,
+  STAGE_LABELS,
+  STATUS_META,
+  WHATSAPP_TEMPLATE_OPTIONS,
+} from "@/lib/constants";
+
+function CopyValueButton({
+  value,
+  label,
+}: {
+  value: string;
+  label: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Clipboard unavailable
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      title={label}
+      aria-label={label}
+      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-white/10 bg-[#020D2B] px-1.5 py-0.5 text-[10px] text-slate-300 transition-colors hover:border-[#FDC903]/45 hover:text-[#FDC903]"
+    >
+      {copied ? (
+        <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+      ) : (
+        <Copy className="h-3 w-3" aria-hidden="true" />
+      )}
+    </button>
+  );
+}
+
+function MemberQuickActions({
+  member,
+  settings,
+  isBusy,
+  isConfirmDelete,
+  onQuickPatch,
+  onSelectMember,
+  onRecordContact,
+  onAskDelete,
+  onCancelDelete,
+  onConfirmDelete,
+}: {
+  member: CommunityMember;
+  settings: CommunitySettings | null;
+  isBusy: boolean;
+  isConfirmDelete: boolean;
+  onQuickPatch: (
+    memberId: string,
+    patch: Partial<{
+      status: MemberStatus;
+      followUpStatus: FollowUpStatus;
+    }>,
+  ) => void;
+  onSelectMember: (
+    member: CommunityMember,
+    tab?: "overview" | "outreach" | "activity",
+  ) => void;
+  onRecordContact: (
+    memberId: string,
+    channel: "whatsapp" | "email" | "note",
+    templateKey?: WhatsAppTemplateKey,
+    followUpStatus?: FollowUpStatus,
+  ) => void;
+  onAskDelete: () => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: () => void;
+}) {
+  const [waTemplate, setWaTemplate] = useState<WhatsAppTemplateKey>("welcome");
+  const waUrl = buildPersonalizedWhatsAppUrl(member, settings, waTemplate);
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {member.status === "new" && (
+        <>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => onQuickPatch(member.id, { status: "approved" })}
+            title="قبول فوري"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+            <span>قبول</span>
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => onQuickPatch(member.id, { status: "rejected" })}
+            title="رفض"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-400/30 bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
+          >
+            <XCircle className="h-3 w-3" aria-hidden="true" />
+            <span>رفض</span>
+          </button>
+        </>
+      )}
+
+      {waUrl && (
+        <div className="inline-flex items-stretch overflow-hidden rounded-lg border border-[#FDC903]/30 bg-[#FDC903]/10">
+          <a
+            href={waUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() =>
+              onRecordContact(member.id, "whatsapp", waTemplate)
+            }
+            title="إرسال رسالة واتساب وتسجيل التواصل"
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#FFD93D] transition-colors hover:bg-[#FDC903]/20"
+          >
+            <MessageCircle className="h-3 w-3" aria-hidden="true" />
+            <span>واتساب</span>
+          </a>
+          <select
+            aria-label={`اختيار قالب واتساب لـ ${member.fullName}`}
+            value={waTemplate}
+            onChange={(e) =>
+              setWaTemplate(e.target.value as WhatsAppTemplateKey)
+            }
+            className="max-w-[78px] cursor-pointer border-r border-[#FDC903]/25 bg-[#04143D] px-1 py-1 text-[10px] text-slate-200 focus:outline-none"
+          >
+            {WHATSAPP_TEMPLATE_OPTIONS.map((opt) => (
+              <option key={opt.key} value={opt.key}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => onSelectMember(member, "outreach")}
+        title="إرسال إيميل مباشر للعضو"
+        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-400/12 px-2 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:bg-sky-400/20"
+      >
+        <Mail className="h-3 w-3" aria-hidden="true" />
+        <span>إيميل</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onSelectMember(member, "overview")}
+        className="cursor-pointer rounded-lg border border-white/12 bg-[#020D2B] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:border-[#FDC903]/45 hover:text-[#FDC903]"
+      >
+        تفاصيل
+      </button>
+
+      {isConfirmDelete ? (
+        <div className="inline-flex items-center gap-1">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onConfirmDelete}
+            className="cursor-pointer rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-bold text-white"
+          >
+            تأكيد الحذف
+          </button>
+          <button
+            type="button"
+            onClick={onCancelDelete}
+            className="cursor-pointer rounded-lg border border-white/15 px-2 py-1 text-[10px] text-slate-300"
+          >
+            إلغاء
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={onAskDelete}
+          aria-label={`حذف ${member.fullName}`}
+          title="حذف العضو"
+          className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-rose-500/25 bg-[#020D2B] p-1.5 text-rose-300 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function MembersSection({
   members,
@@ -31,7 +238,11 @@ export function MembersSection({
   searchInput,
   stageFilter,
   statusFilter,
+  followUpFilter,
+  assignedToFilter,
+  tagFilter,
   sortOrder,
+  moderators,
   settings,
   selectedIds,
   updatingId,
@@ -40,14 +251,23 @@ export function MembersSection({
   onSearchChange,
   onStageChange,
   onStatusChange,
+  onFollowUpChange,
+  onAssignedToChange,
+  onTagChange,
   onSortChange,
   onResetFilters,
   onOpenAddMember,
   onSelectMember,
   onToggleRow,
   onToggleAll,
-  onStatusUpdate,
+  onQuickPatch,
+  onQuickDelete,
+  onRecordContact,
   onBulkStatus,
+  onBulkFollowUp,
+  onBulkAssign,
+  onBulkEmail,
+  onExportSelected,
   onConfirmBulkDeleteChange,
   onBulkDelete,
   onClearSelection,
@@ -60,7 +280,11 @@ export function MembersSection({
   searchInput: string;
   stageFilter: "all" | ProjectStage;
   statusFilter: "all" | MemberStatus;
+  followUpFilter: "all" | FollowUpStatus;
+  assignedToFilter: string;
+  tagFilter: string;
   sortOrder: MemberSort;
+  moderators: ModeratorOption[];
   settings: CommunitySettings | null;
   selectedIds: string[];
   updatingId: string | null;
@@ -69,25 +293,57 @@ export function MembersSection({
   onSearchChange: (value: string) => void;
   onStageChange: (value: "all" | ProjectStage) => void;
   onStatusChange: (value: "all" | MemberStatus) => void;
+  onFollowUpChange: (value: "all" | FollowUpStatus) => void;
+  onAssignedToChange: (value: string) => void;
+  onTagChange: (value: string) => void;
   onSortChange: (value: MemberSort) => void;
   onResetFilters: () => void;
   onOpenAddMember: () => void;
-  onSelectMember: (member: CommunityMember) => void;
+  onSelectMember: (
+    member: CommunityMember,
+    tab?: "overview" | "outreach" | "activity",
+  ) => void;
   onToggleRow: (memberId: string) => void;
   onToggleAll: () => void;
-  onStatusUpdate: (memberId: string, nextStatus: MemberStatus) => void;
+  onQuickPatch: (
+    memberId: string,
+    patch: Partial<{
+      status: MemberStatus;
+      followUpStatus: FollowUpStatus;
+      assignedTo: string | null;
+      tags: string[];
+    }>,
+  ) => void;
+  onQuickDelete: (memberId: string) => void;
+  onRecordContact: (
+    memberId: string,
+    channel: "whatsapp" | "email" | "note",
+    templateKey?: WhatsAppTemplateKey,
+    followUpStatus?: FollowUpStatus,
+  ) => void;
   onBulkStatus: (nextStatus: MemberStatus) => void;
+  onBulkFollowUp: (nextFollowUp: FollowUpStatus) => void;
+  onBulkAssign: (nextAdminId: string | null) => void;
+  onBulkEmail: (preset: "welcome" | "follow_up") => void;
+  onExportSelected: () => void;
   onConfirmBulkDeleteChange: (confirm: boolean) => void;
   onBulkDelete: () => void;
   onClearSelection: () => void;
   onPageChange: (nextPage: number) => void;
 }) {
+  const [confirmRowDeleteId, setConfirmRowDeleteId] = useState<string | null>(
+    null,
+  );
+
   const allVisibleSelected =
     members.length > 0 && members.every((m) => selectedIds.includes(m.id));
   const hasActiveFilters =
     Boolean(searchInput.trim()) ||
     stageFilter !== "all" ||
-    statusFilter !== "all";
+    statusFilter !== "all" ||
+    followUpFilter !== "all" ||
+    assignedToFilter !== "all" ||
+    Boolean(tagFilter.trim());
 
   return (
     <>
@@ -148,6 +404,39 @@ export function MembersSection({
               <option value="rejected">مرفوض</option>
             </select>
 
+            <select
+              aria-label="فلترة حسب حالة المتابعة"
+              value={followUpFilter}
+              onChange={(event) =>
+                onFollowUpChange(event.target.value as "all" | FollowUpStatus)
+              }
+              className="rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none sm:text-sm"
+            >
+              <option value="all">كل حالات المتابعة</option>
+              {FOLLOW_UP_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            {moderators.length > 0 && (
+              <select
+                aria-label="فلترة حسب المشرف المسؤول"
+                value={assignedToFilter}
+                onChange={(event) => onAssignedToChange(event.target.value)}
+                className="rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none sm:text-sm"
+              >
+                <option value="all">كل المشرفين</option>
+                <option value="unassigned">غير مسند لمشرف</option>
+                {moderators.map((mod) => (
+                  <option key={mod.id} value={mod.id}>
+                    المسؤول: {mod.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
             <div className="flex items-center gap-2">
               <SlidersHorizontal className="hidden h-4 w-4 text-slate-400 sm:block" />
               <select
@@ -163,6 +452,18 @@ export function MembersSection({
                 <option value="name">حسب الاسم (أ-ي)</option>
               </select>
             </div>
+
+            {tagFilter && (
+              <button
+                type="button"
+                onClick={() => onTagChange("")}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#FDC903]/40 bg-[#FDC903]/15 px-3 py-2 text-xs font-semibold text-[#FFD93D]"
+              >
+                <Tag className="h-3 w-3" aria-hidden="true" />
+                <span>تصنيف: {tagFilter}</span>
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
 
             {hasActiveFilters && (
               <button
@@ -180,65 +481,158 @@ export function MembersSection({
 
       {/* Bulk Actions Bar */}
       {selectedIds.length > 0 && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FDC903]/35 bg-[#FDC903]/10 px-4 py-3">
-          <span className="text-xs font-bold text-[#FFD93D] sm:text-sm">
-            تم تحديد {selectedIds.length} عضو
-          </span>
+        <section className="space-y-2.5 rounded-2xl border border-[#FDC903]/35 bg-[#FDC903]/10 px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-xs font-bold text-[#FFD93D] sm:text-sm">
+              تم تحديد {selectedIds.length} عضو — اختر الإجراء الجماعي:
+            </span>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={isBulkWorking}
-              onClick={() => onBulkStatus("approved")}
-              className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
-            >
-              قبول المحدد
-            </button>
-            <button
-              type="button"
-              disabled={isBulkWorking}
-              onClick={() => onBulkStatus("rejected")}
-              className="cursor-pointer rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-60"
-            >
-              رفض المحدد
-            </button>
-
-            {confirmBulkDelete ? (
-              <>
-                <button
-                  type="button"
-                  disabled={isBulkWorking}
-                  onClick={onBulkDelete}
-                  className="cursor-pointer rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
-                >
-                  تأكيد حذف ({selectedIds.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onConfirmBulkDeleteChange(false)}
-                  className="cursor-pointer rounded-xl border border-white/15 px-3 py-1.5 text-xs text-slate-200"
-                >
-                  إلغاء
-                </button>
-              </>
-            ) : (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={isBulkWorking}
-                onClick={() => onConfirmBulkDeleteChange(true)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-rose-300 hover:border-rose-400/45"
+                onClick={() => onBulkStatus("approved")}
+                className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>حذف المحدد</span>
+                قبول المحدد
               </button>
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() => onBulkStatus("rejected")}
+                className="cursor-pointer rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-60"
+              >
+                رفض المحدد
+              </button>
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() => onBulkStatus("new")}
+                className="cursor-pointer rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-60"
+              >
+                إعادة للمراجعة
+              </button>
+
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={onExportSelected}
+                className="cursor-pointer rounded-xl border border-white/20 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-[#FDC903]/45 hover:text-[#FDC903] disabled:opacity-60"
+              >
+                تصدير المحدد CSV
+              </button>
+
+              {confirmBulkDelete ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={isBulkWorking}
+                    onClick={onBulkDelete}
+                    className="cursor-pointer rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
+                  >
+                    تأكيد حذف ({selectedIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onConfirmBulkDeleteChange(false)}
+                    className="cursor-pointer rounded-xl border border-white/15 px-3 py-1.5 text-xs text-slate-200"
+                  >
+                    إلغاء
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isBulkWorking}
+                  onClick={() => onConfirmBulkDeleteChange(true)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-rose-300 hover:border-rose-400/45"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>حذف المحدد</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onClearSelection}
+                className="cursor-pointer px-2 py-1 text-xs text-slate-300 underline"
+              >
+                إلغاء التحديد
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-[#FDC903]/20 pt-2.5">
+            <select
+              aria-label="تحديث حالة المتابعة للمحدد"
+              defaultValue=""
+              disabled={isBulkWorking}
+              onChange={(e) => {
+                const v = e.target.value as FollowUpStatus | "";
+                if (v) {
+                  onBulkFollowUp(v);
+                  e.target.value = "";
+                }
+              }}
+              className="rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none"
+            >
+              <option value="" disabled>
+                تعيين حالة المتابعة لـ {selectedIds.length} عضو...
+              </option>
+              {FOLLOW_UP_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            {moderators.length > 0 && (
+              <select
+                aria-label="إسناد المحدد لمشرف"
+                defaultValue=""
+                disabled={isBulkWorking}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === "__unassign__") {
+                    onBulkAssign(null);
+                    e.target.value = "";
+                  } else if (v) {
+                    onBulkAssign(v);
+                    e.target.value = "";
+                  }
+                }}
+                className="rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none"
+              >
+                <option value="" disabled>
+                  إسناد المتابعة لمشرف...
+                </option>
+                <option value="__unassign__">إلغاء الإسناد</option>
+                {moderators.map((mod) => (
+                  <option key={mod.id} value={mod.id}>
+                    إسناد إلى: {mod.name}
+                  </option>
+                ))}
+              </select>
             )}
 
             <button
               type="button"
-              onClick={onClearSelection}
-              className="cursor-pointer px-2 py-1 text-xs text-slate-300 underline"
+              disabled={isBulkWorking}
+              onClick={() => onBulkEmail("welcome")}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#FDC903]/45 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-[#FFD93D] hover:bg-[#FDC903]/15 disabled:opacity-60"
             >
-              إلغاء التحديد
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>إرسال إيميل ترحيب للمحدد</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isBulkWorking}
+              onClick={() => onBulkEmail("follow_up")}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/15 disabled:opacity-60"
+            >
+              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>إيميل متابعة للمحدد</span>
             </button>
           </div>
         </section>
@@ -277,7 +671,7 @@ export function MembersSection({
               <table className="w-full text-right text-sm">
                 <thead className="border-b border-white/10 bg-[#020D2B]/65 text-xs text-slate-400">
                   <tr>
-                    <th className="w-10 px-4 py-3.5">
+                    <th className="w-10 px-3 py-3.5">
                       <input
                         type="checkbox"
                         aria-label="تحديد كل الأعضاء في الصفحة"
@@ -286,12 +680,11 @@ export function MembersSection({
                         className="h-4 w-4 accent-[#FDC903]"
                       />
                     </th>
-                    <th className="px-4 py-3.5 font-medium">العضو والمشروع</th>
-                    <th className="px-4 py-3.5 font-medium">التواصل</th>
-                    <th className="px-4 py-3.5 font-medium">المرحلة</th>
-                    <th className="px-4 py-3.5 font-medium">الحالة</th>
-                    <th className="px-4 py-3.5 font-medium">التاريخ</th>
-                    <th className="px-4 py-3.5 font-medium">إدارة</th>
+                    <th className="px-3 py-3.5 font-medium">العضو والمشروع</th>
+                    <th className="px-3 py-3.5 font-medium">التواصل</th>
+                    <th className="px-3 py-3.5 font-medium">الحالة</th>
+                    <th className="px-3 py-3.5 font-medium">المتابعة والانضمام</th>
+                    <th className="px-3 py-3.5 font-medium">إجراءات سريعة</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
@@ -299,10 +692,8 @@ export function MembersSection({
                     const isBusy = updatingId === member.id;
                     const isChecked = selectedIds.includes(member.id);
                     const statusInfo = STATUS_META[member.status];
-                    const waUrl = buildPersonalizedWhatsAppUrl(
-                      member,
-                      settings,
-                    );
+                    const followUpInfo =
+                      FOLLOW_UP_META[member.followUpStatus ?? "pending"];
 
                     return (
                       <tr
@@ -311,7 +702,7 @@ export function MembersSection({
                           isChecked ? "bg-[#FDC903]/[0.05]" : ""
                         }`}
                       >
-                        <td className="px-4 py-4 align-top">
+                        <td className="px-3 py-4 align-top">
                           <input
                             type="checkbox"
                             aria-label={`تحديد ${member.fullName}`}
@@ -321,82 +712,92 @@ export function MembersSection({
                           />
                         </td>
 
-                        <td className="max-w-xs px-4 py-4 align-top">
-                          <div className="flex items-center gap-2">
+                        <td className="max-w-xs px-3 py-4 align-top">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => onSelectMember(member)}
+                              onClick={() => onSelectMember(member, "overview")}
                               className="cursor-pointer font-semibold text-white hover:text-[#FDC903]"
                             >
                               {member.fullName}
                             </button>
+                            <span className="rounded-md border border-white/10 bg-[#020D2B] px-1.5 py-0.5 text-[10px] text-slate-300">
+                              {STAGE_LABELS[member.stage]}
+                            </span>
                             {member.adminNotes && (
                               <span
                                 title={member.adminNotes}
-                                className="inline-flex items-center gap-1 rounded-md border border-[#FDC903]/30 bg-[#FDC903]/10 px-1.5 py-0.5 text-[10px] text-[#FFD93D]"
+                                className="inline-flex items-center gap-0.5 rounded-md border border-[#FDC903]/30 bg-[#FDC903]/10 px-1.5 py-0.5 text-[10px] text-[#FFD93D]"
                               >
                                 <FileText className="h-2.5 w-2.5" />
                                 ملاحظة
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 line-clamp-2 text-xs leading-6 text-slate-400">
+
+                          <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-400">
                             {member.projectBrief || "بدون نبذة مضافة"}
                           </p>
+
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {member.assignedToName && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-200">
+                                <UserCheck className="h-2.5 w-2.5" />
+                                {member.assignedToName}
+                              </span>
+                            )}
+                            {(member.tags ?? []).map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => onTagChange(t)}
+                                className="cursor-pointer rounded-md border border-white/12 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-slate-300 hover:border-[#FDC903]/40 hover:text-[#FFD93D]"
+                              >
+                                #{t}
+                              </button>
+                            ))}
+                          </div>
                         </td>
 
-                        <td className="px-4 py-4 align-top">
-                          <p
-                            dir="ltr"
-                            className="font-latin text-left text-xs text-slate-200"
-                          >
-                            {member.email}
-                          </p>
-                          <div className="mt-1.5 flex items-center gap-2">
+                        <td className="px-3 py-4 align-top">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              dir="ltr"
+                              className="max-w-[170px] truncate font-latin text-left text-xs text-slate-200"
+                            >
+                              {member.email}
+                            </span>
+                            <CopyValueButton
+                              value={member.email}
+                              label={`نسخ بريد ${member.fullName}`}
+                            />
+                          </div>
+                          <div className="mt-1.5 flex items-center gap-1.5">
                             <span
                               dir="ltr"
                               className="font-latin text-xs text-slate-400"
                             >
                               {member.whatsapp}
                             </span>
-                            {waUrl ? (
-                              <a
-                                href={waUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title="إرسال رسالة ترحيب مخصصة على واتساب"
-                                className="inline-flex items-center gap-1 rounded-md border border-[#FDC903]/30 bg-[#FDC903]/10 px-2 py-0.5 text-[11px] font-medium text-[#FFD93D] hover:bg-[#FDC903]/20"
-                              >
-                                <MessageCircle
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />
-                                <span>ترحيب واتساب</span>
-                              </a>
-                            ) : (
-                              <span className="rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-[10px] text-rose-300">
-                                رقم غير مكتمل
-                              </span>
-                            )}
+                            <CopyValueButton
+                              value={member.whatsapp}
+                              label={`نسخ رقم ${member.fullName}`}
+                            />
                           </div>
+                          <p className="mt-1 text-[10px] text-slate-500">
+                            {formatArabicDate(member.createdAt)}
+                          </p>
                         </td>
 
-                        <td className="px-4 py-4 align-top">
-                          <span className="inline-flex rounded-lg border border-white/12 bg-[#020D2B] px-2.5 py-1 text-xs text-slate-200">
-                            {STAGE_LABELS[member.stage]}
-                          </span>
-                        </td>
-
-                        <td className="px-4 py-4 align-top">
+                        <td className="px-3 py-4 align-top">
                           <select
                             aria-label={`حالة ${member.fullName}`}
                             value={member.status}
                             disabled={isBusy}
                             onChange={(event) =>
-                              onStatusUpdate(
-                                member.id,
-                                event.target.value as MemberStatus,
-                              )
+                              onQuickPatch(member.id, {
+                                status: event.target.value as MemberStatus,
+                              })
                             }
                             className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none ${statusInfo.badgeClass}`}
                           >
@@ -421,18 +822,52 @@ export function MembersSection({
                           </select>
                         </td>
 
-                        <td className="whitespace-nowrap px-4 py-4 align-top text-xs text-slate-400">
-                          {formatArabicDate(member.createdAt)}
+                        <td className="px-3 py-4 align-top">
+                          <select
+                            aria-label={`حالة المتابعة لـ ${member.fullName}`}
+                            value={member.followUpStatus ?? "pending"}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                              onQuickPatch(member.id, {
+                                followUpStatus: event.target
+                                  .value as FollowUpStatus,
+                              })
+                            }
+                            className={`rounded-lg border px-2 py-1 text-[11px] font-medium focus:outline-none ${followUpInfo.badgeClass}`}
+                          >
+                            {FOLLOW_UP_OPTIONS.map((opt) => (
+                              <option
+                                key={opt.value}
+                                value={opt.value}
+                                className="bg-[#04143D] text-white"
+                              >
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          {member.welcomeEmailSentAt && (
+                            <p className="mt-1 text-[10px] text-emerald-300">
+                              ✓ أُرسل إيميل الترحيب
+                            </p>
+                          )}
                         </td>
 
-                        <td className="px-4 py-4 align-top">
-                          <button
-                            type="button"
-                            onClick={() => onSelectMember(member)}
-                            className="cursor-pointer rounded-lg border border-white/12 bg-[#020D2B] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-[#FDC903]/45 hover:text-[#FDC903]"
-                          >
-                            تفاصيل
-                          </button>
+                        <td className="px-3 py-4 align-top">
+                          <MemberQuickActions
+                            member={member}
+                            settings={settings}
+                            isBusy={isBusy}
+                            isConfirmDelete={confirmRowDeleteId === member.id}
+                            onQuickPatch={onQuickPatch}
+                            onSelectMember={onSelectMember}
+                            onRecordContact={onRecordContact}
+                            onAskDelete={() => setConfirmRowDeleteId(member.id)}
+                            onCancelDelete={() => setConfirmRowDeleteId(null)}
+                            onConfirmDelete={() => {
+                              setConfirmRowDeleteId(null);
+                              onQuickDelete(member.id);
+                            }}
+                          />
                         </td>
                       </tr>
                     );
@@ -451,7 +886,8 @@ export function MembersSection({
                 const isBusy = updatingId === member.id;
                 const isChecked = selectedIds.includes(member.id);
                 const statusInfo = STATUS_META[member.status];
-                const waUrl = buildPersonalizedWhatsAppUrl(member, settings);
+                const followUpInfo =
+                  FOLLOW_UP_META[member.followUpStatus ?? "pending"];
 
                 return (
                   <article key={member.id} className="space-y-3 p-4">
@@ -467,7 +903,7 @@ export function MembersSection({
                         <div>
                           <button
                             type="button"
-                            onClick={() => onSelectMember(member)}
+                            onClick={() => onSelectMember(member, "overview")}
                             className="text-right font-semibold text-white hover:text-[#FDC903]"
                           >
                             {member.fullName}
@@ -483,10 +919,9 @@ export function MembersSection({
                         value={member.status}
                         disabled={isBusy}
                         onChange={(event) =>
-                          onStatusUpdate(
-                            member.id,
-                            event.target.value as MemberStatus,
-                          )
+                          onQuickPatch(member.id, {
+                            status: event.target.value as MemberStatus,
+                          })
                         }
                         className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none ${statusInfo.badgeClass}`}
                       >
@@ -517,34 +952,53 @@ export function MembersSection({
                       </p>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                       <span dir="ltr" className="font-latin">
                         {member.email}
                       </span>
-                      <div className="flex items-center gap-2">
-                        {waUrl && (
-                          <a
-                            href={waUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#FDC903]/30 bg-[#FDC903]/10 px-2.5 py-1 text-xs font-medium text-[#FFD93D]"
+                      <CopyValueButton
+                        value={member.whatsapp}
+                        label={`نسخ رقم ${member.fullName}`}
+                      />
+                      <select
+                        aria-label={`حالة المتابعة لـ ${member.fullName}`}
+                        value={member.followUpStatus ?? "pending"}
+                        disabled={isBusy}
+                        onChange={(event) =>
+                          onQuickPatch(member.id, {
+                            followUpStatus: event.target
+                              .value as FollowUpStatus,
+                          })
+                        }
+                        className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium focus:outline-none ${followUpInfo.badgeClass}`}
+                      >
+                        {FOLLOW_UP_OPTIONS.map((opt) => (
+                          <option
+                            key={opt.value}
+                            value={opt.value}
+                            className="bg-[#04143D] text-white"
                           >
-                            <MessageCircle
-                              className="h-3 w-3"
-                              aria-hidden="true"
-                            />
-                            <span>واتساب</span>
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onSelectMember(member)}
-                          className="rounded-lg border border-white/12 bg-[#020D2B] px-2.5 py-1 text-xs font-medium text-[#FFD93D]"
-                        >
-                          تفاصيل
-                        </button>
-                      </div>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
+
+                    <MemberQuickActions
+                      member={member}
+                      settings={settings}
+                      isBusy={isBusy}
+                      isConfirmDelete={confirmRowDeleteId === member.id}
+                      onQuickPatch={onQuickPatch}
+                      onSelectMember={onSelectMember}
+                      onRecordContact={onRecordContact}
+                      onAskDelete={() => setConfirmRowDeleteId(member.id)}
+                      onCancelDelete={() => setConfirmRowDeleteId(null)}
+                      onConfirmDelete={() => {
+                        setConfirmRowDeleteId(null);
+                        onQuickDelete(member.id);
+                      }}
+                    />
                   </article>
                 );
               })}

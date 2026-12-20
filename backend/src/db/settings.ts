@@ -9,6 +9,7 @@ export interface CommunitySettings {
   welcomeMessageTemplate: string;
   emailNotificationsEnabled: boolean;
   notificationEmail: string;
+  autoEmailOnApprove: boolean;
   effectiveInviteUrl: string | null;
   effectiveNotificationEmail: string | null;
   updatedAt: string | null;
@@ -52,6 +53,7 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
       welcome_message_template: string;
       email_notifications_enabled: boolean;
       notification_email: string;
+      auto_email_on_approve: boolean;
       updated_at: string;
     }>(
       `SELECT
@@ -61,6 +63,7 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
          welcome_message_template,
          email_notifications_enabled,
          notification_email,
+         auto_email_on_approve,
          updated_at
        FROM community_settings
        WHERE id = 1
@@ -76,6 +79,7 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
         welcomeMessageTemplate: DEFAULT_WELCOME_TEMPLATE,
         emailNotificationsEnabled: true,
         notificationEmail: "",
+        autoEmailOnApprove: false,
         effectiveInviteUrl: envInvite.inviteUrl,
         effectiveNotificationEmail: fallbackNotifyEmail,
         updatedAt: null,
@@ -100,6 +104,7 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
         row.welcome_message_template || DEFAULT_WELCOME_TEMPLATE,
       emailNotificationsEnabled: row.email_notifications_enabled ?? true,
       notificationEmail: dbNotifyEmail,
+      autoEmailOnApprove: row.auto_email_on_approve ?? false,
       effectiveInviteUrl,
       effectiveNotificationEmail: dbNotifyEmail || fallbackNotifyEmail,
       updatedAt: row.updated_at,
@@ -112,6 +117,7 @@ export async function getCommunitySettings(): Promise<CommunitySettings> {
       welcomeMessageTemplate: DEFAULT_WELCOME_TEMPLATE,
       emailNotificationsEnabled: true,
       notificationEmail: "",
+      autoEmailOnApprove: false,
       effectiveInviteUrl: envInvite.inviteUrl,
       effectiveNotificationEmail: fallbackNotifyEmail,
       updatedAt: null,
@@ -126,6 +132,7 @@ export async function updateCommunitySettings(input: {
   welcomeMessageTemplate: string;
   emailNotificationsEnabled: boolean;
   notificationEmail: string;
+  autoEmailOnApprove: boolean;
 }): Promise<CommunitySettings> {
   await getPool().query(
     `INSERT INTO community_settings (
@@ -136,9 +143,10 @@ export async function updateCommunitySettings(input: {
        welcome_message_template,
        email_notifications_enabled,
        notification_email,
+       auto_email_on_approve,
        updated_at
      )
-     VALUES (1, $1, $2, $3, $4, $5, $6, NOW())
+     VALUES (1, $1, $2, $3, $4, $5, $6, $7, NOW())
      ON CONFLICT (id) DO UPDATE SET
        registration_open = EXCLUDED.registration_open,
        community_platform = EXCLUDED.community_platform,
@@ -146,6 +154,7 @@ export async function updateCommunitySettings(input: {
        welcome_message_template = EXCLUDED.welcome_message_template,
        email_notifications_enabled = EXCLUDED.email_notifications_enabled,
        notification_email = EXCLUDED.notification_email,
+       auto_email_on_approve = EXCLUDED.auto_email_on_approve,
        updated_at = NOW()`,
     [
       input.registrationOpen,
@@ -154,6 +163,7 @@ export async function updateCommunitySettings(input: {
       input.welcomeMessageTemplate.trim() || DEFAULT_WELCOME_TEMPLATE,
       input.emailNotificationsEnabled,
       input.notificationEmail.trim().toLowerCase(),
+      input.autoEmailOnApprove,
     ],
   );
 

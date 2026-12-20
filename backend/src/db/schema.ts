@@ -45,6 +45,11 @@ CREATE TABLE IF NOT EXISTS members (
   project_brief TEXT NOT NULL DEFAULT '',
   admin_notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'approved', 'rejected')),
+  follow_up_status TEXT NOT NULL DEFAULT 'pending' CHECK (follow_up_status IN ('pending', 'contacted', 'invited', 'joined')),
+  tags TEXT[] NOT NULL DEFAULT '{}'::text[],
+  assigned_to UUID REFERENCES admins(id) ON DELETE SET NULL,
+  last_contacted_at TIMESTAMPTZ,
+  welcome_email_sent_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -54,6 +59,28 @@ ALTER TABLE members
 
 ALTER TABLE members
   ADD COLUMN IF NOT EXISTS governorate TEXT NOT NULL DEFAULT 'unspecified';
+
+ALTER TABLE members
+  ADD COLUMN IF NOT EXISTS follow_up_status TEXT NOT NULL DEFAULT 'pending';
+
+ALTER TABLE members
+  DROP CONSTRAINT IF EXISTS members_follow_up_status_check;
+
+ALTER TABLE members
+  ADD CONSTRAINT members_follow_up_status_check
+  CHECK (follow_up_status IN ('pending', 'contacted', 'invited', 'joined'));
+
+ALTER TABLE members
+  ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}'::text[];
+
+ALTER TABLE members
+  ADD COLUMN IF NOT EXISTS assigned_to UUID REFERENCES admins(id) ON DELETE SET NULL;
+
+ALTER TABLE members
+  ADD COLUMN IF NOT EXISTS last_contacted_at TIMESTAMPTZ;
+
+ALTER TABLE members
+  ADD COLUMN IF NOT EXISTS welcome_email_sent_at TIMESTAMPTZ;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_members_email_lower_unique
   ON members (LOWER(email));
@@ -70,6 +97,12 @@ CREATE INDEX IF NOT EXISTS idx_members_status
 CREATE INDEX IF NOT EXISTS idx_members_governorate
   ON members (governorate);
 
+CREATE INDEX IF NOT EXISTS idx_members_follow_up
+  ON members (follow_up_status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_members_assigned
+  ON members (assigned_to);
+
 CREATE TABLE IF NOT EXISTS community_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   registration_open BOOLEAN NOT NULL DEFAULT TRUE,
@@ -78,6 +111,7 @@ CREATE TABLE IF NOT EXISTS community_settings (
   welcome_message_template TEXT NOT NULL DEFAULT 'أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.',
   email_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   notification_email TEXT NOT NULL DEFAULT '',
+  auto_email_on_approve BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -86,6 +120,9 @@ ALTER TABLE community_settings
 
 ALTER TABLE community_settings
   ADD COLUMN IF NOT EXISTS notification_email TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE community_settings
+  ADD COLUMN IF NOT EXISTS auto_email_on_approve BOOLEAN NOT NULL DEFAULT FALSE;
 
 INSERT INTO community_settings (id) VALUES (1)
 ON CONFLICT (id) DO NOTHING;
@@ -165,6 +202,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_actor
 
 CREATE INDEX IF NOT EXISTS idx_audit_gov
   ON admin_audit_logs (governorate_code, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_audit_entity
+  ON admin_audit_logs (entity_type, entity_id, created_at DESC);
 `;
 
 export async function ensureSchema(): Promise<void> {

@@ -138,6 +138,22 @@ export const changePasswordSchema = z.object({
     .max(100, "كلمة المرور الجديدة طويلة جداً."),
 });
 
+export const FOLLOW_UP_STATUSES = [
+  "pending",
+  "contacted",
+  "invited",
+  "joined",
+] as const;
+export type FollowUpStatus = (typeof FOLLOW_UP_STATUSES)[number];
+
+export const MEMBER_EMAIL_PRESETS = [
+  "welcome",
+  "follow_up",
+  "rejection",
+  "custom",
+] as const;
+export type MemberEmailPreset = (typeof MEMBER_EMAIL_PRESETS)[number];
+
 export const memberQuerySchema = z.object({
   search: z
     .string()
@@ -153,6 +169,17 @@ export const memberQuerySchema = z.object({
     .enum(["all", ...MEMBER_STATUSES])
     .optional()
     .default("all"),
+  followUp: z
+    .enum(["all", ...FOLLOW_UP_STATUSES])
+    .optional()
+    .default("all"),
+  assignedTo: z.string().trim().optional().default("all"),
+  tag: z
+    .string()
+    .max(40)
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim()),
   governorate: z
     .enum(["all", "unspecified", ...GOVERNORATE_CODES])
     .optional()
@@ -210,6 +237,18 @@ export const createMemberSchema = z
       .optional()
       .default("")
       .transform((v) => stripControlChars(v).trim()),
+    followUpStatus: z.enum(FOLLOW_UP_STATUSES).optional().default("pending"),
+    tags: z
+      .array(
+        z
+          .string()
+          .transform((v) => stripControlChars(v).trim())
+          .refine((v) => v.length >= 1 && v.length <= 32),
+      )
+      .max(10)
+      .optional()
+      .default([]),
+    assignedTo: z.string().uuid().nullable().optional().default(null),
   })
   .transform((data, ctx) => {
     const normalized = normalizeWhatsapp(data.whatsapp, data.countryCode);
@@ -232,6 +271,9 @@ export const createMemberSchema = z
       status: data.status,
       projectBrief: data.projectBrief,
       adminNotes: data.adminNotes,
+      followUpStatus: data.followUpStatus,
+      tags: Array.from(new Set(data.tags)),
+      assignedTo: data.assignedTo,
     };
   });
 
@@ -269,6 +311,17 @@ export const updateMemberSchema = z
       .max(1000, "ملاحظات الإدارة يجب ألا تتجاوز 1000 حرف.")
       .transform((v) => stripControlChars(v).trim())
       .optional(),
+    followUpStatus: z.enum(FOLLOW_UP_STATUSES).optional(),
+    tags: z
+      .array(
+        z
+          .string()
+          .transform((v) => stripControlChars(v).trim())
+          .refine((v) => v.length >= 1 && v.length <= 32),
+      )
+      .max(10)
+      .optional(),
+    assignedTo: z.string().uuid("معرّف المشرف غير صالح.").nullable().optional(),
   })
   .transform((data, ctx) => {
     let normalizedWhatsapp: string | undefined;
@@ -293,7 +346,10 @@ export const updateMemberSchema = z
       data.stage !== undefined ||
       data.projectBrief !== undefined ||
       data.status !== undefined ||
-      data.adminNotes !== undefined;
+      data.adminNotes !== undefined ||
+      data.followUpStatus !== undefined ||
+      data.tags !== undefined ||
+      data.assignedTo !== undefined;
 
     if (!hasUpdates) {
       ctx.addIssue({
@@ -312,12 +368,57 @@ export const updateMemberSchema = z
       projectBrief: data.projectBrief,
       status: data.status,
       adminNotes: data.adminNotes,
+      followUpStatus: data.followUpStatus,
+      tags: data.tags ? Array.from(new Set(data.tags)) : undefined,
+      assignedTo: data.assignedTo,
     };
   });
 
 export const bulkStatusSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(100),
   status: z.enum(MEMBER_STATUSES),
+});
+
+export const bulkFollowUpSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(100),
+  followUpStatus: z.enum(FOLLOW_UP_STATUSES),
+});
+
+export const bulkAssignSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(100),
+  assignedTo: z.string().uuid().nullable(),
+});
+
+export const bulkEmailSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(25),
+  preset: z.enum(["welcome", "follow_up"] as const).default("welcome"),
+});
+
+export const sendMemberEmailSchema = z.object({
+  preset: z.enum(MEMBER_EMAIL_PRESETS),
+  subject: z
+    .string()
+    .max(160, "عنوان الرسالة طويل جداً.")
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim()),
+  body: z
+    .string()
+    .max(2500, "محتوى الرسالة طويل جداً.")
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim().replace(/\r\n/g, "\n")),
+});
+
+export const recordMemberContactSchema = z.object({
+  channel: z.enum(["whatsapp", "email", "note"]),
+  templateKey: z
+    .string()
+    .max(40)
+    .optional()
+    .default("")
+    .transform((v) => stripControlChars(v).trim()),
+  followUpStatus: z.enum(FOLLOW_UP_STATUSES).optional(),
 });
 
 export const bulkIdsSchema = z.object({
@@ -360,6 +461,7 @@ export const updateSettingsSchema = z.object({
       (v) => !v || (EMAIL_PATTERN.test(v) && v.length <= 120),
       "اكتب بريد إلكتروني صحيح لاستلام الإشعارات.",
     ),
+  autoEmailOnApprove: z.boolean().optional().default(false),
 });
 
 export const ADMIN_ROLES = ["super_admin", "group_admin"] as const;

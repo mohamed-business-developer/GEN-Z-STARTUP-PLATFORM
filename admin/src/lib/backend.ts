@@ -2,6 +2,13 @@ export const ADMIN_SESSION_COOKIE = "gz_admin_token";
 
 export type ProjectStage = "idea" | "mvp" | "live";
 export type MemberStatus = "new" | "approved" | "rejected";
+export type FollowUpStatus = "pending" | "contacted" | "invited" | "joined";
+export type MemberEmailPreset = "welcome" | "follow_up" | "rejection" | "custom";
+export type WhatsAppTemplateKey =
+  | "welcome"
+  | "invite_reminder"
+  | "project_inquiry"
+  | "follow_up_call";
 export type MemberSort = "newest" | "oldest" | "name";
 export type CommunityPlatform = "whatsapp" | "discord";
 export type AdminRole = "super_admin" | "group_admin";
@@ -36,8 +43,29 @@ export interface CommunityMember {
   projectBrief: string;
   adminNotes: string;
   status: MemberStatus;
+  followUpStatus: FollowUpStatus;
+  tags: string[];
+  assignedTo: string | null;
+  assignedToName: string;
+  lastContactedAt: string | null;
+  welcomeEmailSentAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ModeratorOption {
+  id: string;
+  name: string;
+  role: AdminRole;
+}
+
+export interface MemberActivityEntry {
+  id: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  summary: string;
+  createdAt: string;
 }
 
 export interface GovernorateGroup {
@@ -114,6 +142,13 @@ export interface MembersSummary {
     mvp: number;
     live: number;
   };
+  followUpCounts?: {
+    pending: number;
+    contacted: number;
+    invited: number;
+    joined: number;
+  };
+  moderators?: ModeratorOption[];
   byGovernorate?: Array<{
     code: string;
     nameAr: string;
@@ -145,6 +180,7 @@ export interface CommunitySettings {
   welcomeMessageTemplate: string;
   emailNotificationsEnabled: boolean;
   notificationEmail: string;
+  autoEmailOnApprove: boolean;
   effectiveInviteUrl: string | null;
   effectiveNotificationEmail: string | null;
   updatedAt: string | null;
@@ -179,31 +215,55 @@ export function buildWhatsAppUrl(
     : `https://wa.me/${digits}`;
 }
 
+/** Composes a personalized WhatsApp outreach message using a chosen template and Community URL. */
+export function composeMemberWhatsAppTemplate(
+  member: Pick<CommunityMember, "fullName">,
+  settings: CommunitySettings | null,
+  templateKey: WhatsAppTemplateKey = "welcome",
+): string {
+  const firstName = member.fullName.split(" ")[0] || member.fullName;
+  const communityUrl = settings?.effectiveInviteUrl?.trim() || "";
+
+  switch (templateKey) {
+    case "invite_reminder": {
+      const base = `أهلاً يا ${firstName}، بنفكرك تدخل الـ Community الخاص بـ Gen Z Startup لو لسه ما انضمتش عشان تتابع اللقاءات والنقاشات مع المؤسسين.`;
+      return communityUrl ? `${base}\nرابط الدخول للـ Community: ${communityUrl}` : base;
+    }
+    case "project_inquiry":
+      return `أهلاً يا ${firstName}، معاك فريق Gen Z Startup! شوفنا بياناتك ومهتمين نعرف أكتر عن تفاصيل مشروعك الحالي وأكبر تحدي شغال عليه دلوقتي.`;
+    case "follow_up_call":
+      return `أهلاً يا ${firstName}، فريق Gen Z Startup حابب ينسق معاك مكالمة تعارف سريعة (10 دقائق) نتعرف فيها على مشروعك ونساعدك بالتشبيك المناسب. إيه المواعيد المناسبة ليك؟`;
+    case "welcome":
+    default: {
+      const template =
+        settings?.welcomeMessageTemplate ||
+        "أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.";
+      let message = template.replaceAll("{name}", firstName);
+      if (communityUrl) {
+        message += `\nرابط الانضمام للـ Community: ${communityUrl}`;
+      }
+      return message;
+    }
+  }
+}
+
 /** Composes a personalized welcome message with the main Community invite URL when configured. */
 export function composeMemberWelcomeMessage(
   member: Pick<CommunityMember, "fullName">,
   settings: CommunitySettings | null,
 ): { message: string } {
-  const firstName = member.fullName.split(" ")[0] || member.fullName;
-  const template =
-    settings?.welcomeMessageTemplate ||
-    "أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.";
-  let message = template.replaceAll("{name}", firstName);
-
-  const communityUrl = settings?.effectiveInviteUrl?.trim() || "";
-  if (communityUrl) {
-    message += `\nرابط الانضمام للـ Community: ${communityUrl}`;
-  }
-
-  return { message };
+  return {
+    message: composeMemberWhatsAppTemplate(member, settings, "welcome"),
+  };
 }
 
-/** Builds a ready-to-send WhatsApp deep link using the member's personalized welcome message. */
+/** Builds a ready-to-send WhatsApp deep link using the member's personalized message. */
 export function buildPersonalizedWhatsAppUrl(
   member: Pick<CommunityMember, "fullName" | "whatsapp">,
   settings: CommunitySettings | null,
+  templateKey: WhatsAppTemplateKey = "welcome",
 ): string | null {
-  const { message } = composeMemberWelcomeMessage(member, settings);
+  const message = composeMemberWhatsAppTemplate(member, settings, templateKey);
   return buildWhatsAppUrl(member.whatsapp, message);
 }
 

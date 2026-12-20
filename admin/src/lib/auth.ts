@@ -220,3 +220,29 @@ export async function proxyAdminRequest(
     );
   }
 }
+
+/** Parses an incoming JSON body safely and proxies it to an admin Express endpoint. */
+export async function proxyAdminJsonBody(
+  path: string,
+  method: "POST" | "PATCH" | "PUT",
+  request: Request,
+): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json(
+      { ok: false, message: "صيغة الطلب غير صالحة." },
+      { status: 400 },
+    );
+  }
+
+  return proxyAdminRequest(
+    path,
+    {
+      method,
+      body: JSON.stringify(body),
+    },
+    request,
+  );
+}

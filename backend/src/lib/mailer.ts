@@ -488,3 +488,169 @@ export async function sendTestNotificationEmail(
 
   return { provider };
 }
+
+export interface MemberOutreachEmailPayload {
+  to: string;
+  fullName: string;
+  preset: "welcome" | "follow_up" | "rejection" | "custom";
+  communityPlatform: "whatsapp" | "discord";
+  communityInviteUrl?: string | null;
+  subject?: string;
+  body?: string;
+  replyTo?: string;
+}
+
+function buildMemberOutreachEmail(payload: MemberOutreachEmailPayload): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  const firstName = payload.fullName.split(" ")[0] || payload.fullName;
+  const inviteUrl = payload.communityInviteUrl?.trim() || "";
+  const platformLabel =
+    payload.communityPlatform === "discord" ? "Discord" : "WhatsApp";
+
+  let subject = payload.subject?.trim() || "";
+  let headline = "";
+  let messageBody = payload.body?.trim() || "";
+  let showJoinCta = Boolean(inviteUrl);
+
+  switch (payload.preset) {
+    case "welcome":
+      subject ||= "أهلاً بيك في مجتمع Gen Z Startup — رابط الدخول للـ Community 🎉";
+      headline = `تم قبول طلب انضمامك يا ${firstName}!`;
+      messageBody ||=
+        `يسعدنا جداً انضمامك معانا في مجتمع Gen Z Startup لرواد الأعمال وصنّاع المشاريع.\n\nتقدر تدخل الـ Community بتاعنا على ${platformLabel} مباشرة من الزر اللي تحت وتتفاعل مع المؤسسين والشباب اللي شغالين على مشاريع حقيقية.`;
+      break;
+    case "follow_up":
+      subject ||= `متابعة سريعة لطلبك في Gen Z Startup — يا ${firstName}`;
+      headline = `نتمنى تكون بخير يا ${firstName}`;
+      messageBody ||=
+        `بنطمن عليك ونتابع حالة انضمامك لمجتمع Gen Z Startup. لو لسه ما دخلتش الـ Community على ${platformLabel} أو حابب تشاركنا آخر تطورات مشروعك، يسعدنا نسمع منك أو تنضم مباشرة من الزر بالأسفل.`;
+      break;
+    case "rejection":
+      subject ||= "تحديث بخصوص طلب انضمامك لمجتمع Gen Z Startup";
+      headline = `شكراً لتقديمك في Gen Z Startup يا ${firstName}`;
+      messageBody ||=
+        "شكراً على وقتك ومشاركتك بيانات مشروعك معانا. في الدفعة الحالية الأولوية كانت لمشاريع مطابقة لمعايير هذه المرحلة، لكن تقدر تكمل بناء مشروعك وتتابعنا على منصاتنا والتقديم في الدفعات الجاية.";
+      showJoinCta = false;
+      break;
+    case "custom":
+      subject ||= `رسالة من فريق Gen Z Startup — ${firstName}`;
+      headline = `مرحباً يا ${firstName}`;
+      messageBody ||=
+        "يسعدنا تواصلك مع مجتمع Gen Z Startup لرواد الأعمال الشباب.";
+      showJoinCta = false;
+      break;
+  }
+
+  const text = [
+    subject,
+    "----------------------------------------",
+    messageBody,
+    showJoinCta && inviteUrl ? `\nرابط الانضمام للـ Community: ${inviteUrl}` : "",
+    "\nمع تحيات فريق Gen Z Startup",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapeHtml(subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#000B27;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Tahoma,Arial,sans-serif;color:#F8FAFC;direction:rtl;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#000B27;width:100%;">
+      <tr>
+        <td align="center" style="padding:28px 14px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:580px;width:100%;margin:0 auto;background-color:#04143D;border:1px solid #1E2E5C;border-radius:20px;overflow:hidden;">
+            <tr>
+              <td style="height:4px;background-color:#FDC903;font-size:0;line-height:0;">&nbsp;</td>
+            </tr>
+            <tr>
+              <td style="padding:24px 26px 18px;background-color:#020D2B;border-bottom:1px solid #162652;">
+                <span dir="ltr" style="display:inline-block;font-family:Arial,Helvetica,sans-serif;font-size:18px;font-weight:800;color:#FFFFFF;">
+                  Gen <span style="color:#FDC903;">Z</span> <span style="font-size:12px;color:#CBD5E1;text-transform:uppercase;">Startup</span>
+                </span>
+                <h1 style="margin:14px 0 4px;font-size:21px;line-height:1.4;font-weight:800;color:#FFFFFF;">
+                  ${escapeHtml(headline)}
+                </h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 26px;">
+                <div style="font-size:15px;line-height:1.8;color:#E2E8F0;word-break:break-word;">
+                  ${escapeHtml(messageBody).replaceAll("\n", "<br />")}
+                </div>
+                ${
+                  showJoinCta && inviteUrl
+                    ? `<div style="margin-top:24px;text-align:center;">
+                        <a href="${escapeHtml(inviteUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#FDC903;color:#000B27;text-decoration:none;font-weight:800;font-size:15px;padding:14px 28px;border-radius:12px;">
+                          ادخل الـ Community دلوقتي
+                        </a>
+                        <p style="margin:14px 0 0;font-size:12px;color:#94A3B8;word-break:break-all;">
+                          أو افتح الرابط مباشرة: <a href="${escapeHtml(inviteUrl)}" style="color:#FDC903;">${escapeHtml(inviteUrl)}</a>
+                        </p>
+                      </div>`
+                    : ""
+                }
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:16px 26px;background-color:#020D2B;border-top:1px solid #162652;text-align:center;">
+                <p style="margin:0;font-size:11px;color:#64748B;">
+                  فريق مجتمع <span dir="ltr" style="color:#94A3B8;font-weight:700;">Gen Z Startup</span>
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  return { subject, text, html };
+}
+
+/** Sends a direct outreach email to a member and reports delivery provider or missing config. */
+export async function sendMemberEmail(
+  payload: MemberOutreachEmailPayload,
+): Promise<{ provider: "resend" | "smtp"; subject: string }> {
+  const { subject, text, html } = buildMemberOutreachEmail(payload);
+  const provider = await deliverEmail({
+    to: payload.to,
+    replyTo: payload.replyTo,
+    subject,
+    text,
+    html,
+  });
+
+  if (!provider) {
+    throw new Error(
+      "إرسال الإيميل غير مُفعّل في متغيرات بيئة الـ Backend (أضف RESEND_API_KEY أو SMTP_USER + SMTP_PASS).",
+    );
+  }
+
+  return { provider, subject };
+}
+
+/** Sends an automatic welcome email in background when enabled, skipping quietly if email isn't configured. */
+export async function sendAutoWelcomeEmail(
+  payload: Omit<MemberOutreachEmailPayload, "preset">,
+): Promise<boolean> {
+  const { subject, text, html } = buildMemberOutreachEmail({
+    ...payload,
+    preset: "welcome",
+  });
+  const provider = await deliverEmail({
+    to: payload.to,
+    replyTo: payload.replyTo,
+    subject,
+    text,
+    html,
+  });
+  return Boolean(provider);
+}

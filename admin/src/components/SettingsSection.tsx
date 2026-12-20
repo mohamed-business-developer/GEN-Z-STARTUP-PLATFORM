@@ -40,6 +40,9 @@ export function SettingsSection({
   const [notificationEmail, setNotificationEmail] = useState(
     settings?.notificationEmail ?? "",
   );
+  const [autoEmailOnApprove, setAutoEmailOnApprove] = useState(
+    settings?.autoEmailOnApprove ?? false,
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [isTestingEmail, setIsTestingEmail] = useState(false);
   const [testEmailResult, setTestEmailResult] = useState<{
@@ -70,6 +73,7 @@ export function SettingsSection({
           welcomeMessageTemplate: welcomeTemplate,
           emailNotificationsEnabled,
           notificationEmail,
+          autoEmailOnApprove,
         }),
       });
 
@@ -90,6 +94,7 @@ export function SettingsSection({
       setWelcomeTemplate(data.settings.welcomeMessageTemplate);
       setEmailNotificationsEnabled(data.settings.emailNotificationsEnabled);
       setNotificationEmail(data.settings.notificationEmail);
+      setAutoEmailOnApprove(data.settings.autoEmailOnApprove);
       onSettingsUpdated(data.settings);
       setSuccessMsg(
         "تم حفظ إعدادات المجتمع وتطبيقها فوراً على الموقع العام.",
@@ -352,6 +357,36 @@ export function SettingsSection({
               </p>
             )}
           </div>
+        </div>
+
+        {/* Auto Welcome Email Toggle */}
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#020D2B]/90 p-4">
+          <div>
+            <p className="text-sm font-semibold text-white">
+              إرسال إيميل الترحيب تلقائياً فور قبول العضو
+            </p>
+            <p className="mt-0.5 text-xs text-slate-400">
+              عند تفعيل الخيار، يُرسل إيميل الترحيب مع رابط الـ Community للعضو
+              تلقائياً بمجرد تحويل حالته إلى «مقبول» (إلى جانب زر الإرسال
+              اليدوي).
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="إرسال إيميل الترحيب تلقائياً عند القبول"
+            aria-checked={autoEmailOnApprove}
+            onClick={() => setAutoEmailOnApprove((prev) => !prev)}
+            className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer items-center rounded-full p-1 transition-colors ${
+              autoEmailOnApprove ? "bg-[#FDC903]" : "bg-slate-700"
+            }`}
+          >
+            <span
+              className={`h-5 w-5 rounded-full bg-[#000B27] transition-transform ${
+                autoEmailOnApprove ? "-translate-x-6" : "translate-x-0"
+              }`}
+            />
+          </button>
         </div>
 
         {errorMsg && (

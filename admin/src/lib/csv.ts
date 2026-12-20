@@ -1,5 +1,5 @@
 import type { CommunityMember } from "@/lib/backend";
-import { STAGE_LABELS, STATUS_META } from "@/lib/constants";
+import { FOLLOW_UP_META, STAGE_LABELS, STATUS_META } from "@/lib/constants";
 
 /** Neutralizes leading spreadsheet formula prefixes before quoting a CSV cell. */
 export function escapeCsvCell(value: string): string {
@@ -17,6 +17,9 @@ export function downloadMembersCsv(members: CommunityMember[]) {
     "الواتساب",
     "مرحلة المشروع",
     "الحالة",
+    "حالة المتابعة",
+    "التصنيفات",
+    "المشرف المسؤول",
     "نبذة المشروع",
     "ملاحظات الإدارة",
     "تاريخ التسجيل",
@@ -28,6 +31,9 @@ export function downloadMembersCsv(members: CommunityMember[]) {
     m.whatsapp,
     STAGE_LABELS[m.stage],
     STATUS_META[m.status].label,
+    FOLLOW_UP_META[m.followUpStatus ?? "pending"].label,
+    (m.tags ?? []).join(" | "),
+    m.assignedToName || "",
     m.projectBrief,
     m.adminNotes,
     m.createdAt,
