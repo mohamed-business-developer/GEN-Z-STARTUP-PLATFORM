@@ -7,6 +7,10 @@ import {
   getCommunitySettings,
   updateCommunitySettings,
 } from "../db/settings.js";
+import {
+  getOrLoadCached,
+  invalidateAllDerivedCaches,
+} from "../lib/cache.js";
 import { getGovernorateNameAr } from "../lib/governorates.js";
 import {
   sendAutoWelcomeEmail,
@@ -108,6 +112,13 @@ function serializeMember(row: MemberRow) {
   };
 }
 
+function logAdminMutation(
+  entry: Parameters<typeof logAdminAction>[0],
+): void {
+  invalidateAllDerivedCaches();
+  void logAdminAction(entry);
+}
+
 async function fetchSerializedMemberById(id: string) {
   const result = await getPool().query<MemberRow>(
     `SELECT ${MEMBER_SELECT_COLUMNS}
@@ -157,6 +168,7 @@ function scheduleAutoWelcomeEmailIfEnabled(
              WHERE id = $1`,
             [member.id],
           );
+          invalidateAllDerivedCaches();
           await logAdminAction({
             actor,
             action: "member.welcome_email_auto",
@@ -254,7 +266,7 @@ function buildMemberFilterClause(
 
   if (filters.tag) {
     params.push(filters.tag);
-    conditions.push(`$${params.length} = ANY(m.tags)`);
+    conditions.push(`m.tags @> ARRAY[$${params.length}]::text[]`);
   }
 
   if (filters.search) {
@@ -363,89 +375,137 @@ async function queryMembersDashboardPayload(
       ? []
       : [roleGovScope.codes];
 
-  const [
-    rowsResult,
-    filteredCountResult,
-    summaryResult,
-    recentMembersResult,
-    dailyTrendResult,
-    moderatorsResult,
-  ] = await Promise.all([
+  const summaryScopeKey = isSuperAdmin(admin)
+    ? "super"
+    : roleGovScope.allowed && roleGovScope.mode === "list"
+      ? `govs:${[...roleGovScope.codes].sort().join(",")}`
+      : "all";
+
+  const summaryPromise = getOrLoadCached(
+    `admin:summary:${summaryScopeKey}`,
+    10_000,
+    async () => {
+      const [
+        summaryResult,
+        recentMembersResult,
+        dailyTrendResult,
+        moderatorsResult,
+      ] = await Promise.all([
+        pool.query<{
+          total_all: string;
+          new_count: string;
+          approved_count: string;
+          rejected_count: string;
+          idea_count: string;
+          mvp_count: string;
+          live_count: string;
+          last_7_days: string;
+          pending_follow_up: string;
+          contacted_follow_up: string;
+          invited_follow_up: string;
+          joined_follow_up: string;
+        }>(
+          `SELECT
+             COUNT(*)::text AS total_all,
+             COUNT(*) FILTER (WHERE m.status = 'new')::text AS new_count,
+             COUNT(*) FILTER (WHERE m.status = 'approved')::text AS approved_count,
+             COUNT(*) FILTER (WHERE m.status = 'rejected')::text AS rejected_count,
+             COUNT(*) FILTER (WHERE m.stage = 'idea')::text AS idea_count,
+             COUNT(*) FILTER (WHERE m.stage = 'mvp')::text AS mvp_count,
+             COUNT(*) FILTER (WHERE m.stage = 'live')::text AS live_count,
+             COUNT(*) FILTER (WHERE m.created_at >= NOW() - INTERVAL '7 days')::text AS last_7_days,
+             COUNT(*) FILTER (WHERE m.follow_up_status = 'pending')::text AS pending_follow_up,
+             COUNT(*) FILTER (WHERE m.follow_up_status = 'contacted')::text AS contacted_follow_up,
+             COUNT(*) FILTER (WHERE m.follow_up_status = 'invited')::text AS invited_follow_up,
+             COUNT(*) FILTER (WHERE m.follow_up_status = 'joined')::text AS joined_follow_up
+           FROM members m
+           ${effectiveSummaryWhere}`,
+          summaryParams,
+        ),
+        pool.query<MemberRow>(
+          `SELECT ${MEMBER_SELECT_COLUMNS}
+           ${MEMBER_FROM_JOIN}
+           ${effectiveSummaryWhere}
+           ORDER BY m.created_at DESC
+           LIMIT 6`,
+          summaryParams,
+        ),
+        pool.query<{
+          date: string;
+          count: string;
+        }>(
+          `WITH days AS (
+             SELECT generate_series(
+               (NOW() AT TIME ZONE 'Africa/Cairo')::date - INTERVAL '13 days',
+               (NOW() AT TIME ZONE 'Africa/Cairo')::date,
+               INTERVAL '1 day'
+             )::date AS day
+           )
+           SELECT
+             TO_CHAR(d.day, 'YYYY-MM-DD') AS date,
+             COUNT(m.id)::text AS count
+           FROM days d
+           LEFT JOIN members m
+             ON (m.created_at AT TIME ZONE 'Africa/Cairo')::date = d.day
+             ${trendScopeJoin}
+           GROUP BY d.day
+           ORDER BY d.day ASC`,
+          trendParams,
+        ),
+        pool.query<{ id: string; name: string; role: string }>(
+          `SELECT id, name, role
+           FROM admins
+           WHERE is_active = TRUE
+           ORDER BY CASE WHEN role = 'super_admin' THEN 0 ELSE 1 END ASC, name ASC`,
+        ),
+      ]);
+
+      const stats = summaryResult.rows[0];
+      const totalAll = Number(stats?.total_all ?? 0);
+      const approvedCount = Number(stats?.approved_count ?? 0);
+
+      return {
+        totalAll,
+        newCount: Number(stats?.new_count ?? 0),
+        approvedCount,
+        rejectedCount: Number(stats?.rejected_count ?? 0),
+        last7DaysCount: Number(stats?.last_7_days ?? 0),
+        approvalRate:
+          totalAll > 0 ? Math.round((approvedCount / totalAll) * 100) : 0,
+        byStage: {
+          idea: Number(stats?.idea_count ?? 0),
+          mvp: Number(stats?.mvp_count ?? 0),
+          live: Number(stats?.live_count ?? 0),
+        },
+        followUpCounts: {
+          pending: Number(stats?.pending_follow_up ?? 0),
+          contacted: Number(stats?.contacted_follow_up ?? 0),
+          invited: Number(stats?.invited_follow_up ?? 0),
+          joined: Number(stats?.joined_follow_up ?? 0),
+        },
+        moderators: moderatorsResult.rows.map((a) => ({
+          id: a.id,
+          name: a.name,
+          role: (a.role === "group_admin" ? "group_admin" : "super_admin") as
+            | "group_admin"
+            | "super_admin",
+        })),
+        recentMembers: recentMembersResult.rows.map(serializeMember),
+        dailyRegistrations: dailyTrendResult.rows.map((item) => ({
+          date: item.date,
+          count: Number(item.count ?? 0),
+        })),
+      };
+    },
+  );
+
+  const [rowsResult, filteredCountResult, summary] = await Promise.all([
     rowsPromise,
     countPromise,
-    pool.query<{
-      total_all: string;
-      new_count: string;
-      approved_count: string;
-      rejected_count: string;
-      idea_count: string;
-      mvp_count: string;
-      live_count: string;
-      last_7_days: string;
-      pending_follow_up: string;
-      contacted_follow_up: string;
-      invited_follow_up: string;
-      joined_follow_up: string;
-    }>(
-      `SELECT
-         COUNT(*)::text AS total_all,
-         COUNT(*) FILTER (WHERE m.status = 'new')::text AS new_count,
-         COUNT(*) FILTER (WHERE m.status = 'approved')::text AS approved_count,
-         COUNT(*) FILTER (WHERE m.status = 'rejected')::text AS rejected_count,
-         COUNT(*) FILTER (WHERE m.stage = 'idea')::text AS idea_count,
-         COUNT(*) FILTER (WHERE m.stage = 'mvp')::text AS mvp_count,
-         COUNT(*) FILTER (WHERE m.stage = 'live')::text AS live_count,
-         COUNT(*) FILTER (WHERE m.created_at >= NOW() - INTERVAL '7 days')::text AS last_7_days,
-         COUNT(*) FILTER (WHERE m.follow_up_status = 'pending')::text AS pending_follow_up,
-         COUNT(*) FILTER (WHERE m.follow_up_status = 'contacted')::text AS contacted_follow_up,
-         COUNT(*) FILTER (WHERE m.follow_up_status = 'invited')::text AS invited_follow_up,
-         COUNT(*) FILTER (WHERE m.follow_up_status = 'joined')::text AS joined_follow_up
-       FROM members m
-       ${effectiveSummaryWhere}`,
-      summaryParams,
-    ),
-    pool.query<MemberRow>(
-      `SELECT ${MEMBER_SELECT_COLUMNS}
-       ${MEMBER_FROM_JOIN}
-       ${effectiveSummaryWhere}
-       ORDER BY m.created_at DESC
-       LIMIT 6`,
-      summaryParams,
-    ),
-    pool.query<{
-      date: string;
-      count: string;
-    }>(
-      `WITH days AS (
-         SELECT generate_series(
-           (NOW() AT TIME ZONE 'Africa/Cairo')::date - INTERVAL '13 days',
-           (NOW() AT TIME ZONE 'Africa/Cairo')::date,
-           INTERVAL '1 day'
-         )::date AS day
-       )
-       SELECT
-         TO_CHAR(d.day, 'YYYY-MM-DD') AS date,
-         COUNT(m.id)::text AS count
-       FROM days d
-       LEFT JOIN members m
-         ON (m.created_at AT TIME ZONE 'Africa/Cairo')::date = d.day
-         ${trendScopeJoin}
-       GROUP BY d.day
-       ORDER BY d.day ASC`,
-      trendParams,
-    ),
-    pool.query<{ id: string; name: string; role: string }>(
-      `SELECT id, name, role
-       FROM admins
-       WHERE is_active = TRUE
-       ORDER BY CASE WHEN role = 'super_admin' THEN 0 ELSE 1 END ASC, name ASC`,
-    ),
+    summaryPromise,
   ]);
 
   const total = Number(filteredCountResult.rows[0]?.total ?? 0);
-  const stats = summaryResult.rows[0];
-  const totalAll = Number(stats?.total_all ?? 0);
-  const approvedCount = Number(stats?.approved_count ?? 0);
 
   return {
     ok: true as const,
@@ -456,36 +516,7 @@ async function queryMembersDashboardPayload(
       total,
       totalPages: Math.max(1, Math.ceil(total / filters.limit)),
     },
-    summary: {
-      totalAll,
-      newCount: Number(stats?.new_count ?? 0),
-      approvedCount,
-      rejectedCount: Number(stats?.rejected_count ?? 0),
-      last7DaysCount: Number(stats?.last_7_days ?? 0),
-      approvalRate:
-        totalAll > 0 ? Math.round((approvedCount / totalAll) * 100) : 0,
-      byStage: {
-        idea: Number(stats?.idea_count ?? 0),
-        mvp: Number(stats?.mvp_count ?? 0),
-        live: Number(stats?.live_count ?? 0),
-      },
-      followUpCounts: {
-        pending: Number(stats?.pending_follow_up ?? 0),
-        contacted: Number(stats?.contacted_follow_up ?? 0),
-        invited: Number(stats?.invited_follow_up ?? 0),
-        joined: Number(stats?.joined_follow_up ?? 0),
-      },
-      moderators: moderatorsResult.rows.map((a) => ({
-        id: a.id,
-        name: a.name,
-        role: a.role === "group_admin" ? "group_admin" : "super_admin",
-      })),
-      recentMembers: recentMembersResult.rows.map(serializeMember),
-      dailyRegistrations: dailyTrendResult.rows.map((item) => ({
-        date: item.date,
-        count: Number(item.count ?? 0),
-      })),
-    },
+    summary,
   };
 }
 
@@ -697,7 +728,7 @@ adminRouter.post("/members", async (req, res, next) => {
       );
 
       const member = (await fetchSerializedMemberById(inserted.rows[0].id))!;
-      void logAdminAction({
+      logAdminMutation({
         actor: authAdmin,
         action: "member.created",
         entityType: "member",
@@ -873,7 +904,7 @@ adminRouter.patch("/members/:id", async (req, res, next) => {
         scheduleAutoWelcomeEmailIfEnabled(member, authAdmin);
       }
 
-      void logAdminAction({
+      logAdminMutation({
         actor: authAdmin,
         action: "member.updated",
         entityType: "member",
@@ -973,7 +1004,7 @@ adminRouter.patch("/members/:id/status", async (req, res, next) => {
       scheduleAutoWelcomeEmailIfEnabled(member, authAdmin);
     }
 
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: "member.status_updated",
       entityType: "member",
@@ -1068,7 +1099,7 @@ adminRouter.post("/members/:id/email", async (req, res, next) => {
     );
 
     const updatedMember = (await fetchSerializedMemberById(member.id))!;
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: `member.email_${parsed.data.preset}`,
       entityType: "member",
@@ -1151,7 +1182,7 @@ adminRouter.post("/members/:id/contact", async (req, res, next) => {
     );
 
     const updatedMember = (await fetchSerializedMemberById(member.id))!;
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: `member.contact_${parsed.data.channel}`,
       entityType: "member",
@@ -1295,7 +1326,7 @@ adminRouter.post("/members/bulk-status", async (req, res, next) => {
       }
     }
 
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: "member.bulk_status",
       entityType: "member",
@@ -1350,7 +1381,7 @@ adminRouter.post("/members/bulk-follow-up", async (req, res, next) => {
         );
 
     const updatedCount = result.rowCount ?? 0;
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: "member.bulk_follow_up",
       entityType: "member",
@@ -1401,7 +1432,7 @@ adminRouter.post("/members/bulk-assign", async (req, res, next) => {
         );
 
     const updatedCount = result.rowCount ?? 0;
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: "member.bulk_assigned",
       entityType: "member",
@@ -1495,7 +1526,7 @@ adminRouter.post("/members/bulk-email", async (req, res, next) => {
       return;
     }
 
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: "member.bulk_email",
       entityType: "member",
@@ -1549,7 +1580,7 @@ adminRouter.post("/members/bulk-delete", async (req, res, next) => {
         );
 
     const deletedCount = result.rowCount ?? 0;
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: "member.bulk_deleted",
       entityType: "member",
@@ -1600,7 +1631,7 @@ adminRouter.delete("/members/:id", async (req, res, next) => {
 
     await pool.query("DELETE FROM members WHERE id = $1", [idCheck.data]);
 
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: "member.deleted",
       entityType: "member",
@@ -1643,7 +1674,7 @@ adminRouter.put("/settings", requireSuperAdmin, async (req, res, next) => {
     }
 
     const settings = await updateCommunitySettings(parsed.data);
-    void logAdminAction({
+    logAdminMutation({
       actor: authAdmin,
       action: "settings.updated",
       entityType: "settings",

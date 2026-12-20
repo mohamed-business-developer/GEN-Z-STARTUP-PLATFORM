@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/LoginForm";
+import { LoginPageSkeleton } from "@/components/Skeletons";
 import { getAuthenticatedAdmin } from "@/lib/auth";
 
 async function LoginGate() {
@@ -28,7 +29,7 @@ export default function LoginPage() {
         />
       </div>
 
-      <Suspense fallback={<LoginForm />}>
+      <Suspense fallback={<LoginPageSkeleton />}>
         <LoginGate />
       </Suspense>
     </main>

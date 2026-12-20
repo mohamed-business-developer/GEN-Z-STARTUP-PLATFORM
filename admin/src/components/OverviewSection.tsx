@@ -16,6 +16,7 @@ import type {
   MemberStatus,
   MembersSummary,
 } from "@/lib/backend";
+import { OverviewSkeleton } from "@/components/Skeletons";
 import { STAGE_LABELS, STATUS_META } from "@/lib/constants";
 
 function formatShortDayLabel(isoDate: string): string {
@@ -27,16 +28,22 @@ function formatShortDayLabel(isoDate: string): string {
 export function OverviewSection({
   summary,
   recentMembers,
+  isLoading = false,
   onOpenMembersFilter,
   onSelectMember,
   onQuickApprove,
 }: {
   summary: MembersSummary | undefined;
   recentMembers: CommunityMember[];
+  isLoading?: boolean;
   onOpenMembersFilter: (status: "all" | MemberStatus) => void;
   onSelectMember: (member: CommunityMember) => void;
   onQuickApprove: (memberId: string) => void;
 }) {
+  if (!summary && isLoading) {
+    return <OverviewSkeleton />;
+  }
+
   const total = summary?.totalAll ?? 0;
   const newCount = summary?.newCount ?? 0;
   const approvedCount = summary?.approvedCount ?? 0;

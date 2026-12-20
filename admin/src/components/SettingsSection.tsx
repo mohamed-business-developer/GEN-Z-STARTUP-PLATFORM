@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { CommunityPlatform, CommunitySettings } from "@/lib/backend";
+import { SettingsSkeleton } from "@/components/Skeletons";
 
 export function SettingsSection({
   settings,
@@ -55,6 +56,10 @@ export function SettingsSection({
   const previewText = welcomeTemplate.trim().replaceAll("{name}", "أحمد");
   const previewInvite =
     communityInviteUrl.trim() || settings?.effectiveInviteUrl || "";
+
+  if (!settings) {
+    return <SettingsSkeleton />;
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

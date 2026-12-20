@@ -25,7 +25,18 @@ import type {
   TaskPriority,
   TaskStatus,
 } from "@/lib/backend";
+import { TasksGridSkeleton } from "@/components/Skeletons";
+import {
+  invalidateClientCache,
+  readClientCache,
+  writeClientCache,
+} from "@/lib/clientCache";
 import { formatArabicDate } from "@/lib/constants";
+
+interface TasksCachePayload {
+  tasks: GroupTaskItem[];
+  assignees?: TaskAssigneeOption[];
+}
 
 const PRIORITY_META: Record<TaskPriority, { label: string; cls: string }> = {
   low: {
@@ -85,8 +96,16 @@ function toDateTimeLocalValue(iso: string | null): string {
 
 export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
   const isSuper = admin.role === "super_admin";
-  const [tasks, setTasks] = useState<GroupTaskItem[]>([]);
-  const [assignees, setAssignees] = useState<TaskAssigneeOption[]>([]);
+  const initialCachedTasks = readClientCache<TasksCachePayload>(
+    "tasks:all:all:all:all:0",
+    60_000,
+  );
+  const [tasks, setTasks] = useState<GroupTaskItem[]>(
+    () => initialCachedTasks?.value.tasks ?? [],
+  );
+  const [assignees, setAssignees] = useState<TaskAssigneeOption[]>(
+    () => initialCachedTasks?.value.assignees ?? [],
+  );
   const [reloadNonce, setReloadNonce] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -126,9 +145,25 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
+    const cacheKey = `tasks:${queryKey}`;
 
     async function loadTasks() {
+      const cached = readClientCache<TasksCachePayload>(cacheKey, 15_000);
+      if (cached?.isFresh) {
+        await Promise.resolve();
+        if (cancelled) return;
+        setTasks(cached.value.tasks);
+        if (Array.isArray(cached.value.assignees)) {
+          setAssignees(cached.value.assignees);
+        }
+        setError(null);
+        setNowMs(Date.now());
+        setResolvedKey(queryKey);
+        return;
+      }
+
       try {
         const params = new URLSearchParams();
         if (kindFilter !== "all") params.set("itemKind", kindFilter);
@@ -141,7 +176,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
         const qs = params.toString();
         const response = await fetch(
           qs ? `/api/tasks?${qs}` : "/api/tasks",
-          { cache: "no-store" },
+          { cache: "no-store", signal: controller.signal },
         );
         const data = (await response.json()) as {
           ok?: boolean;
@@ -160,9 +195,16 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
           if (Array.isArray(data.assignees)) {
             setAssignees(data.assignees);
           }
+          writeClientCache<TasksCachePayload>(cacheKey, {
+            tasks: data.tasks,
+            assignees: data.assignees,
+          });
         }
-      } catch {
-        if (!cancelled) {
+      } catch (err) {
+        if (
+          !cancelled &&
+          !(err instanceof DOMException && err.name === "AbortError")
+        ) {
           setError("تعذر الاتصال بالسيرفر لجلب المهام والأهداف.");
         }
       } finally {
@@ -176,6 +218,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
     void loadTasks();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [
     assignedToFilter,
@@ -187,6 +230,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
   ]);
 
   function triggerReload() {
+    invalidateClientCache("tasks:");
     setReloadNonce((n) => n + 1);
   }
 
@@ -552,11 +596,14 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
       )}
 
       {/* Tasks & Targets List */}
-      {isLoading ? (
-        <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-[#04143D]/70 py-14 text-sm text-slate-300">
-          <Loader2 className="h-5 w-5 animate-spin text-[#FDC903]" />
-          <span>جاري تحميل المهام والأهداف...</span>
-        </div>
+      {isLoading && tasks.length > 0 && (
+        <div
+          aria-hidden="true"
+          className="h-0.5 w-full animate-pulse rounded-full bg-gradient-to-l from-transparent via-[#FDC903] to-transparent"
+        />
+      )}
+      {isLoading && tasks.length === 0 ? (
+        <TasksGridSkeleton count={4} />
       ) : visibleTasks.length === 0 ? (
         <div className="rounded-2xl border border-white/10 bg-[#04143D]/70 p-10 text-center">
           <p className="text-sm font-semibold text-white">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Copy,
   FileText,
-  Loader2,
   Mail,
   MessageCircle,
   RotateCcw,
@@ -22,6 +21,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { MembersRowsSkeleton } from "@/components/Skeletons";
 import {
   buildPersonalizedWhatsAppUrl,
   type CommunityMember,
@@ -42,6 +42,10 @@ import {
   STATUS_META,
   WHATSAPP_TEMPLATE_OPTIONS,
 } from "@/lib/constants";
+import {
+  preloadAddMemberModal,
+  preloadMemberDetailDrawer,
+} from "@/lib/preload";
 
 function CopyValueButton({
   value,
@@ -79,7 +83,7 @@ function CopyValueButton({
   );
 }
 
-function MemberQuickActions({
+const MemberQuickActions = memo(function MemberQuickActions({
   member,
   settings,
   isBusy,
@@ -87,7 +91,7 @@ function MemberQuickActions({
   onQuickPatch,
   onSelectMember,
   onRecordContact,
-  onAskDelete,
+  onRequestDelete,
   onCancelDelete,
   onConfirmDelete,
 }: {
@@ -112,12 +116,15 @@ function MemberQuickActions({
     templateKey?: WhatsAppTemplateKey,
     followUpStatus?: FollowUpStatus,
   ) => void;
-  onAskDelete: () => void;
+  onRequestDelete: (memberId: string) => void;
   onCancelDelete: () => void;
-  onConfirmDelete: () => void;
+  onConfirmDelete: (memberId: string) => void;
 }) {
   const [waTemplate, setWaTemplate] = useState<WhatsAppTemplateKey>("welcome");
-  const waUrl = buildPersonalizedWhatsAppUrl(member, settings, waTemplate);
+  const waUrl = useMemo(
+    () => buildPersonalizedWhatsAppUrl(member, settings, waTemplate),
+    [member, settings, waTemplate],
+  );
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -180,6 +187,8 @@ function MemberQuickActions({
 
       <button
         type="button"
+        onMouseEnter={preloadMemberDetailDrawer}
+        onFocus={preloadMemberDetailDrawer}
         onClick={() => onSelectMember(member, "outreach")}
         title="إرسال إيميل مباشر للعضو"
         className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-400/12 px-2 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:bg-sky-400/20"
@@ -190,6 +199,8 @@ function MemberQuickActions({
 
       <button
         type="button"
+        onMouseEnter={preloadMemberDetailDrawer}
+        onFocus={preloadMemberDetailDrawer}
         onClick={() => onSelectMember(member, "overview")}
         className="cursor-pointer rounded-lg border border-white/12 bg-[#020D2B] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:border-[#FDC903]/45 hover:text-[#FDC903]"
       >
@@ -201,7 +212,7 @@ function MemberQuickActions({
           <button
             type="button"
             disabled={isBusy}
-            onClick={onConfirmDelete}
+            onClick={() => onConfirmDelete(member.id)}
             className="cursor-pointer rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-bold text-white"
           >
             تأكيد الحذف
@@ -218,7 +229,7 @@ function MemberQuickActions({
         <button
           type="button"
           disabled={isBusy}
-          onClick={onAskDelete}
+          onClick={() => onRequestDelete(member.id)}
           aria-label={`حذف ${member.fullName}`}
           title="حذف العضو"
           className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-rose-500/25 bg-[#020D2B] p-1.5 text-rose-300 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
@@ -228,7 +239,365 @@ function MemberQuickActions({
       )}
     </div>
   );
-}
+});
+
+const MemberDesktopRow = memo(function MemberDesktopRow({
+  member,
+  settings,
+  isBusy,
+  isChecked,
+  isConfirmDelete,
+  onToggleRow,
+  onSelectMember,
+  onTagChange,
+  onQuickPatch,
+  onRecordContact,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
+}: {
+  member: CommunityMember;
+  settings: CommunitySettings | null;
+  isBusy: boolean;
+  isChecked: boolean;
+  isConfirmDelete: boolean;
+  onToggleRow: (memberId: string) => void;
+  onSelectMember: (
+    member: CommunityMember,
+    tab?: "overview" | "outreach" | "activity",
+  ) => void;
+  onTagChange: (tag: string) => void;
+  onQuickPatch: (
+    memberId: string,
+    patch: Partial<{
+      status: MemberStatus;
+      followUpStatus: FollowUpStatus;
+    }>,
+  ) => void;
+  onRecordContact: (
+    memberId: string,
+    channel: "whatsapp" | "email" | "note",
+    templateKey?: WhatsAppTemplateKey,
+    followUpStatus?: FollowUpStatus,
+  ) => void;
+  onRequestDelete: (memberId: string) => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (memberId: string) => void;
+}) {
+  const statusInfo = STATUS_META[member.status];
+  const followUpInfo = FOLLOW_UP_META[member.followUpStatus ?? "pending"];
+  const createdLabel = useMemo(
+    () => formatArabicDate(member.createdAt),
+    [member.createdAt],
+  );
+
+  return (
+    <tr
+      className={`list-defer transition-colors hover:bg-white/[0.03] ${
+        isChecked ? "bg-[#FDC903]/[0.05]" : ""
+      }`}
+    >
+      <td className="px-3 py-4 align-top">
+        <input
+          type="checkbox"
+          aria-label={`تحديد ${member.fullName}`}
+          checked={isChecked}
+          onChange={() => onToggleRow(member.id)}
+          className="mt-1 h-4 w-4 accent-[#FDC903]"
+        />
+      </td>
+
+      <td className="max-w-xs px-3 py-4 align-top">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onMouseEnter={preloadMemberDetailDrawer}
+            onFocus={preloadMemberDetailDrawer}
+            onClick={() => onSelectMember(member, "overview")}
+            className="cursor-pointer font-semibold text-white hover:text-[#FDC903]"
+          >
+            {member.fullName}
+          </button>
+          <span className="rounded-md border border-white/10 bg-[#020D2B] px-1.5 py-0.5 text-[10px] text-slate-300">
+            {STAGE_LABELS[member.stage]}
+          </span>
+          {member.adminNotes && (
+            <span
+              title={member.adminNotes}
+              className="inline-flex items-center gap-0.5 rounded-md border border-[#FDC903]/30 bg-[#FDC903]/10 px-1.5 py-0.5 text-[10px] text-[#FFD93D]"
+            >
+              <FileText className="h-2.5 w-2.5" />
+              ملاحظة
+            </span>
+          )}
+        </div>
+
+        <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-400">
+          {member.projectBrief || "بدون نبذة مضافة"}
+        </p>
+
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {member.assignedToName && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-200">
+              <UserCheck className="h-2.5 w-2.5" />
+              {member.assignedToName}
+            </span>
+          )}
+          {(member.tags ?? []).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => onTagChange(t)}
+              className="cursor-pointer rounded-md border border-white/12 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-slate-300 hover:border-[#FDC903]/40 hover:text-[#FFD93D]"
+            >
+              #{t}
+            </button>
+          ))}
+        </div>
+      </td>
+
+      <td className="px-3 py-4 align-top">
+        <div className="flex items-center gap-1.5">
+          <span
+            dir="ltr"
+            className="max-w-[170px] truncate font-latin text-left text-xs text-slate-200"
+          >
+            {member.email}
+          </span>
+          <CopyValueButton
+            value={member.email}
+            label={`نسخ بريد ${member.fullName}`}
+          />
+        </div>
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <span dir="ltr" className="font-latin text-xs text-slate-400">
+            {member.whatsapp}
+          </span>
+          <CopyValueButton
+            value={member.whatsapp}
+            label={`نسخ رقم ${member.fullName}`}
+          />
+        </div>
+        <p className="mt-1 text-[10px] text-slate-500">{createdLabel}</p>
+      </td>
+
+      <td className="px-3 py-4 align-top">
+        <select
+          aria-label={`حالة ${member.fullName}`}
+          value={member.status}
+          disabled={isBusy}
+          onChange={(event) =>
+            onQuickPatch(member.id, {
+              status: event.target.value as MemberStatus,
+            })
+          }
+          className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none ${statusInfo.badgeClass}`}
+        >
+          <option value="new" className="bg-[#04143D] text-white">
+            جديد
+          </option>
+          <option value="approved" className="bg-[#04143D] text-white">
+            مقبول
+          </option>
+          <option value="rejected" className="bg-[#04143D] text-white">
+            مرفوض
+          </option>
+        </select>
+      </td>
+
+      <td className="px-3 py-4 align-top">
+        <select
+          aria-label={`حالة المتابعة لـ ${member.fullName}`}
+          value={member.followUpStatus ?? "pending"}
+          disabled={isBusy}
+          onChange={(event) =>
+            onQuickPatch(member.id, {
+              followUpStatus: event.target.value as FollowUpStatus,
+            })
+          }
+          className={`rounded-lg border px-2 py-1 text-[11px] font-medium focus:outline-none ${followUpInfo.badgeClass}`}
+        >
+          {FOLLOW_UP_OPTIONS.map((opt) => (
+            <option
+              key={opt.value}
+              value={opt.value}
+              className="bg-[#04143D] text-white"
+            >
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        {member.welcomeEmailSentAt && (
+          <p className="mt-1 text-[10px] text-emerald-300">
+            ✓ أُرسل إيميل الترحيب
+          </p>
+        )}
+      </td>
+
+      <td className="px-3 py-4 align-top">
+        <MemberQuickActions
+          member={member}
+          settings={settings}
+          isBusy={isBusy}
+          isConfirmDelete={isConfirmDelete}
+          onQuickPatch={onQuickPatch}
+          onSelectMember={onSelectMember}
+          onRecordContact={onRecordContact}
+          onRequestDelete={onRequestDelete}
+          onCancelDelete={onCancelDelete}
+          onConfirmDelete={onConfirmDelete}
+        />
+      </td>
+    </tr>
+  );
+});
+
+const MemberMobileCard = memo(function MemberMobileCard({
+  member,
+  settings,
+  isBusy,
+  isChecked,
+  isConfirmDelete,
+  onToggleRow,
+  onSelectMember,
+  onQuickPatch,
+  onRecordContact,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
+}: {
+  member: CommunityMember;
+  settings: CommunitySettings | null;
+  isBusy: boolean;
+  isChecked: boolean;
+  isConfirmDelete: boolean;
+  onToggleRow: (memberId: string) => void;
+  onSelectMember: (
+    member: CommunityMember,
+    tab?: "overview" | "outreach" | "activity",
+  ) => void;
+  onQuickPatch: (
+    memberId: string,
+    patch: Partial<{
+      status: MemberStatus;
+      followUpStatus: FollowUpStatus;
+    }>,
+  ) => void;
+  onRecordContact: (
+    memberId: string,
+    channel: "whatsapp" | "email" | "note",
+    templateKey?: WhatsAppTemplateKey,
+    followUpStatus?: FollowUpStatus,
+  ) => void;
+  onRequestDelete: (memberId: string) => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (memberId: string) => void;
+}) {
+  const statusInfo = STATUS_META[member.status];
+  const followUpInfo = FOLLOW_UP_META[member.followUpStatus ?? "pending"];
+
+  return (
+    <article className="list-defer space-y-3 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          <input
+            type="checkbox"
+            aria-label={`تحديد ${member.fullName}`}
+            checked={isChecked}
+            onChange={() => onToggleRow(member.id)}
+            className="mt-1 h-4 w-4 accent-[#FDC903]"
+          />
+          <div>
+            <button
+              type="button"
+              onMouseEnter={preloadMemberDetailDrawer}
+              onFocus={preloadMemberDetailDrawer}
+              onClick={() => onSelectMember(member, "overview")}
+              className="text-right font-semibold text-white hover:text-[#FDC903]"
+            >
+              {member.fullName}
+            </button>
+            <p className="mt-0.5 text-xs text-slate-400">
+              {STAGE_LABELS[member.stage]}
+            </p>
+          </div>
+        </div>
+
+        <select
+          aria-label={`حالة ${member.fullName}`}
+          value={member.status}
+          disabled={isBusy}
+          onChange={(event) =>
+            onQuickPatch(member.id, {
+              status: event.target.value as MemberStatus,
+            })
+          }
+          className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none ${statusInfo.badgeClass}`}
+        >
+          <option value="new" className="bg-[#04143D] text-white">
+            جديد
+          </option>
+          <option value="approved" className="bg-[#04143D] text-white">
+            مقبول
+          </option>
+          <option value="rejected" className="bg-[#04143D] text-white">
+            مرفوض
+          </option>
+        </select>
+      </div>
+
+      {member.projectBrief && (
+        <p className="text-xs leading-6 text-slate-300">
+          {member.projectBrief}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+        <span dir="ltr" className="font-latin">
+          {member.email}
+        </span>
+        <CopyValueButton
+          value={member.whatsapp}
+          label={`نسخ رقم ${member.fullName}`}
+        />
+        <select
+          aria-label={`حالة المتابعة لـ ${member.fullName}`}
+          value={member.followUpStatus ?? "pending"}
+          disabled={isBusy}
+          onChange={(event) =>
+            onQuickPatch(member.id, {
+              followUpStatus: event.target.value as FollowUpStatus,
+            })
+          }
+          className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium focus:outline-none ${followUpInfo.badgeClass}`}
+        >
+          {FOLLOW_UP_OPTIONS.map((opt) => (
+            <option
+              key={opt.value}
+              value={opt.value}
+              className="bg-[#04143D] text-white"
+            >
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <MemberQuickActions
+        member={member}
+        settings={settings}
+        isBusy={isBusy}
+        isConfirmDelete={isConfirmDelete}
+        onQuickPatch={onQuickPatch}
+        onSelectMember={onSelectMember}
+        onRecordContact={onRecordContact}
+        onRequestDelete={onRequestDelete}
+        onCancelDelete={onCancelDelete}
+        onConfirmDelete={onConfirmDelete}
+      />
+    </article>
+  );
+});
 
 export function MembersSection({
   members,
@@ -335,8 +704,22 @@ export function MembersSection({
     null,
   );
 
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const handleAskDelete = useCallback(
+    (id: string) => setConfirmRowDeleteId(id),
+    [],
+  );
+  const handleCancelDelete = useCallback(() => setConfirmRowDeleteId(null), []);
+  const handleConfirmDelete = useCallback(
+    (id: string) => {
+      setConfirmRowDeleteId(null);
+      onQuickDelete(id);
+    },
+    [onQuickDelete],
+  );
+
   const allVisibleSelected =
-    members.length > 0 && members.every((m) => selectedIds.includes(m.id));
+    members.length > 0 && members.every((m) => selectedIdSet.has(m.id));
   const hasActiveFilters =
     Boolean(searchInput.trim()) ||
     stageFilter !== "all" ||
@@ -367,6 +750,8 @@ export function MembersSection({
 
             <button
               type="button"
+              onMouseEnter={preloadAddMemberModal}
+              onFocus={preloadAddMemberModal}
               onClick={onOpenAddMember}
               className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FDC903] px-4 py-2.5 text-xs font-bold text-[#000B27] shadow-[0_0_20px_rgba(253,201,3,0.2)] transition-colors hover:bg-[#FFD93D] sm:text-sm"
             >
@@ -647,10 +1032,7 @@ export function MembersSection({
           />
         )}
         {isLoading && !hasData ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-300">
-            <Loader2 className="h-5 w-5 animate-spin text-[#FDC903]" />
-            <span>جاري تحميل الأعضاء...</span>
-          </div>
+          <MembersRowsSkeleton rows={6} />
         ) : members.length === 0 ? (
           <div className="px-6 py-16 text-center">
             <p className="text-base font-semibold text-white">
@@ -688,190 +1070,24 @@ export function MembersSection({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
-                  {members.map((member) => {
-                    const isBusy = updatingId === member.id;
-                    const isChecked = selectedIds.includes(member.id);
-                    const statusInfo = STATUS_META[member.status];
-                    const followUpInfo =
-                      FOLLOW_UP_META[member.followUpStatus ?? "pending"];
-
-                    return (
-                      <tr
-                        key={member.id}
-                        className={`transition-colors hover:bg-white/[0.03] ${
-                          isChecked ? "bg-[#FDC903]/[0.05]" : ""
-                        }`}
-                      >
-                        <td className="px-3 py-4 align-top">
-                          <input
-                            type="checkbox"
-                            aria-label={`تحديد ${member.fullName}`}
-                            checked={isChecked}
-                            onChange={() => onToggleRow(member.id)}
-                            className="mt-1 h-4 w-4 accent-[#FDC903]"
-                          />
-                        </td>
-
-                        <td className="max-w-xs px-3 py-4 align-top">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onSelectMember(member, "overview")}
-                              className="cursor-pointer font-semibold text-white hover:text-[#FDC903]"
-                            >
-                              {member.fullName}
-                            </button>
-                            <span className="rounded-md border border-white/10 bg-[#020D2B] px-1.5 py-0.5 text-[10px] text-slate-300">
-                              {STAGE_LABELS[member.stage]}
-                            </span>
-                            {member.adminNotes && (
-                              <span
-                                title={member.adminNotes}
-                                className="inline-flex items-center gap-0.5 rounded-md border border-[#FDC903]/30 bg-[#FDC903]/10 px-1.5 py-0.5 text-[10px] text-[#FFD93D]"
-                              >
-                                <FileText className="h-2.5 w-2.5" />
-                                ملاحظة
-                              </span>
-                            )}
-                          </div>
-
-                          <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-400">
-                            {member.projectBrief || "بدون نبذة مضافة"}
-                          </p>
-
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                            {member.assignedToName && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-200">
-                                <UserCheck className="h-2.5 w-2.5" />
-                                {member.assignedToName}
-                              </span>
-                            )}
-                            {(member.tags ?? []).map((t) => (
-                              <button
-                                key={t}
-                                type="button"
-                                onClick={() => onTagChange(t)}
-                                className="cursor-pointer rounded-md border border-white/12 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-slate-300 hover:border-[#FDC903]/40 hover:text-[#FFD93D]"
-                              >
-                                #{t}
-                              </button>
-                            ))}
-                          </div>
-                        </td>
-
-                        <td className="px-3 py-4 align-top">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              dir="ltr"
-                              className="max-w-[170px] truncate font-latin text-left text-xs text-slate-200"
-                            >
-                              {member.email}
-                            </span>
-                            <CopyValueButton
-                              value={member.email}
-                              label={`نسخ بريد ${member.fullName}`}
-                            />
-                          </div>
-                          <div className="mt-1.5 flex items-center gap-1.5">
-                            <span
-                              dir="ltr"
-                              className="font-latin text-xs text-slate-400"
-                            >
-                              {member.whatsapp}
-                            </span>
-                            <CopyValueButton
-                              value={member.whatsapp}
-                              label={`نسخ رقم ${member.fullName}`}
-                            />
-                          </div>
-                          <p className="mt-1 text-[10px] text-slate-500">
-                            {formatArabicDate(member.createdAt)}
-                          </p>
-                        </td>
-
-                        <td className="px-3 py-4 align-top">
-                          <select
-                            aria-label={`حالة ${member.fullName}`}
-                            value={member.status}
-                            disabled={isBusy}
-                            onChange={(event) =>
-                              onQuickPatch(member.id, {
-                                status: event.target.value as MemberStatus,
-                              })
-                            }
-                            className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none ${statusInfo.badgeClass}`}
-                          >
-                            <option
-                              value="new"
-                              className="bg-[#04143D] text-white"
-                            >
-                              جديد
-                            </option>
-                            <option
-                              value="approved"
-                              className="bg-[#04143D] text-white"
-                            >
-                              مقبول
-                            </option>
-                            <option
-                              value="rejected"
-                              className="bg-[#04143D] text-white"
-                            >
-                              مرفوض
-                            </option>
-                          </select>
-                        </td>
-
-                        <td className="px-3 py-4 align-top">
-                          <select
-                            aria-label={`حالة المتابعة لـ ${member.fullName}`}
-                            value={member.followUpStatus ?? "pending"}
-                            disabled={isBusy}
-                            onChange={(event) =>
-                              onQuickPatch(member.id, {
-                                followUpStatus: event.target
-                                  .value as FollowUpStatus,
-                              })
-                            }
-                            className={`rounded-lg border px-2 py-1 text-[11px] font-medium focus:outline-none ${followUpInfo.badgeClass}`}
-                          >
-                            {FOLLOW_UP_OPTIONS.map((opt) => (
-                              <option
-                                key={opt.value}
-                                value={opt.value}
-                                className="bg-[#04143D] text-white"
-                              >
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                          {member.welcomeEmailSentAt && (
-                            <p className="mt-1 text-[10px] text-emerald-300">
-                              ✓ أُرسل إيميل الترحيب
-                            </p>
-                          )}
-                        </td>
-
-                        <td className="px-3 py-4 align-top">
-                          <MemberQuickActions
-                            member={member}
-                            settings={settings}
-                            isBusy={isBusy}
-                            isConfirmDelete={confirmRowDeleteId === member.id}
-                            onQuickPatch={onQuickPatch}
-                            onSelectMember={onSelectMember}
-                            onRecordContact={onRecordContact}
-                            onAskDelete={() => setConfirmRowDeleteId(member.id)}
-                            onCancelDelete={() => setConfirmRowDeleteId(null)}
-                            onConfirmDelete={() => {
-                              setConfirmRowDeleteId(null);
-                              onQuickDelete(member.id);
-                            }}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {members.map((member) => (
+                    <MemberDesktopRow
+                      key={member.id}
+                      member={member}
+                      settings={settings}
+                      isBusy={updatingId === member.id}
+                      isChecked={selectedIdSet.has(member.id)}
+                      isConfirmDelete={confirmRowDeleteId === member.id}
+                      onToggleRow={onToggleRow}
+                      onSelectMember={onSelectMember}
+                      onTagChange={onTagChange}
+                      onQuickPatch={onQuickPatch}
+                      onRecordContact={onRecordContact}
+                      onRequestDelete={handleAskDelete}
+                      onCancelDelete={handleCancelDelete}
+                      onConfirmDelete={handleConfirmDelete}
+                    />
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -882,126 +1098,23 @@ export function MembersSection({
                 isLoading ? "opacity-65" : "opacity-100"
               }`}
             >
-              {members.map((member) => {
-                const isBusy = updatingId === member.id;
-                const isChecked = selectedIds.includes(member.id);
-                const statusInfo = STATUS_META[member.status];
-                const followUpInfo =
-                  FOLLOW_UP_META[member.followUpStatus ?? "pending"];
-
-                return (
-                  <article key={member.id} className="space-y-3 p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          aria-label={`تحديد ${member.fullName}`}
-                          checked={isChecked}
-                          onChange={() => onToggleRow(member.id)}
-                          className="mt-1 h-4 w-4 accent-[#FDC903]"
-                        />
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => onSelectMember(member, "overview")}
-                            className="text-right font-semibold text-white hover:text-[#FDC903]"
-                          >
-                            {member.fullName}
-                          </button>
-                          <p className="mt-0.5 text-xs text-slate-400">
-                            {STAGE_LABELS[member.stage]}
-                          </p>
-                        </div>
-                      </div>
-
-                      <select
-                        aria-label={`حالة ${member.fullName}`}
-                        value={member.status}
-                        disabled={isBusy}
-                        onChange={(event) =>
-                          onQuickPatch(member.id, {
-                            status: event.target.value as MemberStatus,
-                          })
-                        }
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none ${statusInfo.badgeClass}`}
-                      >
-                        <option
-                          value="new"
-                          className="bg-[#04143D] text-white"
-                        >
-                          جديد
-                        </option>
-                        <option
-                          value="approved"
-                          className="bg-[#04143D] text-white"
-                        >
-                          مقبول
-                        </option>
-                        <option
-                          value="rejected"
-                          className="bg-[#04143D] text-white"
-                        >
-                          مرفوض
-                        </option>
-                      </select>
-                    </div>
-
-                    {member.projectBrief && (
-                      <p className="text-xs leading-6 text-slate-300">
-                        {member.projectBrief}
-                      </p>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                      <span dir="ltr" className="font-latin">
-                        {member.email}
-                      </span>
-                      <CopyValueButton
-                        value={member.whatsapp}
-                        label={`نسخ رقم ${member.fullName}`}
-                      />
-                      <select
-                        aria-label={`حالة المتابعة لـ ${member.fullName}`}
-                        value={member.followUpStatus ?? "pending"}
-                        disabled={isBusy}
-                        onChange={(event) =>
-                          onQuickPatch(member.id, {
-                            followUpStatus: event.target
-                              .value as FollowUpStatus,
-                          })
-                        }
-                        className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium focus:outline-none ${followUpInfo.badgeClass}`}
-                      >
-                        {FOLLOW_UP_OPTIONS.map((opt) => (
-                          <option
-                            key={opt.value}
-                            value={opt.value}
-                            className="bg-[#04143D] text-white"
-                          >
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <MemberQuickActions
-                      member={member}
-                      settings={settings}
-                      isBusy={isBusy}
-                      isConfirmDelete={confirmRowDeleteId === member.id}
-                      onQuickPatch={onQuickPatch}
-                      onSelectMember={onSelectMember}
-                      onRecordContact={onRecordContact}
-                      onAskDelete={() => setConfirmRowDeleteId(member.id)}
-                      onCancelDelete={() => setConfirmRowDeleteId(null)}
-                      onConfirmDelete={() => {
-                        setConfirmRowDeleteId(null);
-                        onQuickDelete(member.id);
-                      }}
-                    />
-                  </article>
-                );
-              })}
+              {members.map((member) => (
+                <MemberMobileCard
+                  key={member.id}
+                  member={member}
+                  settings={settings}
+                  isBusy={updatingId === member.id}
+                  isChecked={selectedIdSet.has(member.id)}
+                  isConfirmDelete={confirmRowDeleteId === member.id}
+                  onToggleRow={onToggleRow}
+                  onSelectMember={onSelectMember}
+                  onQuickPatch={onQuickPatch}
+                  onRecordContact={onRecordContact}
+                  onRequestDelete={handleAskDelete}
+                  onCancelDelete={handleCancelDelete}
+                  onConfirmDelete={handleConfirmDelete}
+                />
+              ))}
             </div>
 
             {/* Pagination */}

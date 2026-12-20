@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  Activity,
-  ChevronLeft,
-  ChevronRight,
-  Loader2,
-  Search,
-} from "lucide-react";
+import { Activity, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { AuditListSkeleton } from "@/components/Skeletons";
 import type { AuditLogEntry } from "@/lib/backend";
+import { readClientCache, writeClientCache } from "@/lib/clientCache";
 import { formatArabicDate } from "@/lib/constants";
+
+interface AuditCacheEntry {
+  logs: AuditLogEntry[];
+  totalPages: number;
+  total: number;
+}
 
 const ENTITY_LABELS: Record<string, string> = {
   member: "الأعضاء",
@@ -20,15 +22,22 @@ const ENTITY_LABELS: Record<string, string> = {
 };
 
 export function AuditLogsSection() {
-  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const initialCache = readClientCache<AuditCacheEntry>("audit:1:all:", 60_000);
+  const [logs, setLogs] = useState<AuditLogEntry[]>(
+    () => initialCache?.value.logs ?? [],
+  );
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(
+    () => initialCache?.value.totalPages ?? 1,
+  );
+  const [total, setTotal] = useState(() => initialCache?.value.total ?? 0);
   const [entityType, setEntityType] = useState("all");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const queryKey = `${page}:${entityType}:${debouncedSearch}`;
-  const [resolvedKey, setResolvedKey] = useState("");
+  const [resolvedKey, setResolvedKey] = useState(() =>
+    initialCache?.isFresh ? "1:all:" : "",
+  );
   const isLoading = resolvedKey !== queryKey;
   const [error, setError] = useState<string | null>(null);
 
@@ -43,9 +52,27 @@ export function AuditLogsSection() {
   }, [debouncedSearch, searchInput]);
 
   useEffect(() => {
+    if (resolvedKey === queryKey) {
+      return;
+    }
+
+    const controller = new AbortController();
     let cancelled = false;
+    const cacheKey = `audit:${queryKey}`;
 
     async function loadLogs() {
+      const cached = readClientCache<AuditCacheEntry>(cacheKey, 15_000);
+      if (cached?.isFresh) {
+        await Promise.resolve();
+        if (cancelled) return;
+        setLogs(cached.value.logs);
+        setTotalPages(cached.value.totalPages);
+        setTotal(cached.value.total);
+        setError(null);
+        setResolvedKey(queryKey);
+        return;
+      }
+
       try {
         const params = new URLSearchParams({
           page: String(page),
@@ -56,6 +83,7 @@ export function AuditLogsSection() {
 
         const response = await fetch(`/api/audit-logs?${params.toString()}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
         const data = (await response.json()) as {
           ok?: boolean;
@@ -69,13 +97,20 @@ export function AuditLogsSection() {
         if (!response.ok || !data.ok || !Array.isArray(data.logs)) {
           setError(data.message ?? "تعذر تحميل سجل النشاط.");
         } else {
+          const nextPages = data.pagination?.totalPages ?? 1;
+          const nextTotal = data.pagination?.total ?? data.logs.length;
           setError(null);
           setLogs(data.logs);
-          setTotalPages(data.pagination?.totalPages ?? 1);
-          setTotal(data.pagination?.total ?? data.logs.length);
+          setTotalPages(nextPages);
+          setTotal(nextTotal);
+          writeClientCache(cacheKey, {
+            logs: data.logs,
+            totalPages: nextPages,
+            total: nextTotal,
+          });
         }
-      } catch {
-        if (!cancelled) {
+      } catch (err) {
+        if (!cancelled && !(err instanceof DOMException && err.name === "AbortError")) {
           setError("تعذر الاتصال بالسيرفر لجلب سجل النشاط.");
         }
       } finally {
@@ -88,8 +123,9 @@ export function AuditLogsSection() {
     void loadLogs();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [debouncedSearch, entityType, page, queryKey]);
+  }, [debouncedSearch, entityType, page, queryKey, resolvedKey]);
 
   return (
     <div className="space-y-5">
@@ -155,11 +191,14 @@ export function AuditLogsSection() {
       )}
 
       <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#04143D]/80">
-        {isLoading ? (
-          <div className="flex items-center justify-center gap-2 py-14 text-sm text-slate-300">
-            <Loader2 className="h-5 w-5 animate-spin text-[#FDC903]" />
-            <span>جاري تحميل سجل النشاط...</span>
-          </div>
+        {isLoading && logs.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="h-0.5 w-full animate-pulse bg-gradient-to-l from-transparent via-[#FDC903] to-transparent"
+          />
+        )}
+        {isLoading && logs.length === 0 ? (
+          <AuditListSkeleton rows={6} />
         ) : logs.length === 0 ? (
           <div className="px-6 py-14 text-center text-sm text-slate-400">
             لا توجد أنشطة مسجلة مطابقة للبحث حتى الآن.

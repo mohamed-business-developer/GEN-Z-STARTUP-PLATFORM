@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpLeft,
   Check,
@@ -286,10 +286,17 @@ export function RegistrationForm() {
     }
   }
 
-  const selectedCountryMeta = getPhoneCountryOption(countryCode);
-  const phonePreview = form.whatsapp.trim()
-    ? parseWhatsappNumber(form.whatsapp, countryCode)
-    : null;
+  const selectedCountryMeta = useMemo(
+    () => getPhoneCountryOption(countryCode),
+    [countryCode],
+  );
+  const phonePreview = useMemo(
+    () =>
+      form.whatsapp.trim()
+        ? parseWhatsappNumber(form.whatsapp, countryCode)
+        : null,
+    [form.whatsapp, countryCode],
+  );
   const platformLabel =
     success?.platform === "discord" ? "Discord" : "WhatsApp";
   const firstName = success?.memberName.split(" ")[0] ?? "";

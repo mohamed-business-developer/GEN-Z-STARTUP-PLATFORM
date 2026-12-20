@@ -1,4 +1,5 @@
 import { resolveCommunityInvite } from "../config/env.js";
+import { getOrLoadCached, invalidateCacheKey } from "../lib/cache.js";
 import { normalizeCommunityInviteUrl } from "../lib/whatsappLink.js";
 import { getPool } from "./pool.js";
 
@@ -41,74 +42,84 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
+export const SETTINGS_CACHE_KEY = "settings:community";
+const SETTINGS_CACHE_TTL_MS = 30_000;
+
 export async function getCommunitySettings(): Promise<CommunitySettings> {
   const envInvite = resolveCommunityInvite();
   const fallbackNotifyEmail = resolveFallbackNotificationEmail();
 
   try {
-    const result = await getPool().query<{
-      registration_open: boolean;
-      community_platform: "whatsapp" | "discord";
-      community_invite_url: string;
-      welcome_message_template: string;
-      email_notifications_enabled: boolean;
-      notification_email: string;
-      auto_email_on_approve: boolean;
-      updated_at: string;
-    }>(
-      `SELECT
-         registration_open,
-         community_platform,
-         community_invite_url,
-         welcome_message_template,
-         email_notifications_enabled,
-         notification_email,
-         auto_email_on_approve,
-         updated_at
-       FROM community_settings
-       WHERE id = 1
-       LIMIT 1`,
+    return await getOrLoadCached(
+      SETTINGS_CACHE_KEY,
+      SETTINGS_CACHE_TTL_MS,
+      async () => {
+        const result = await getPool().query<{
+          registration_open: boolean;
+          community_platform: "whatsapp" | "discord";
+          community_invite_url: string;
+          welcome_message_template: string;
+          email_notifications_enabled: boolean;
+          notification_email: string;
+          auto_email_on_approve: boolean;
+          updated_at: string;
+        }>(
+          `SELECT
+             registration_open,
+             community_platform,
+             community_invite_url,
+             welcome_message_template,
+             email_notifications_enabled,
+             notification_email,
+             auto_email_on_approve,
+             updated_at
+           FROM community_settings
+           WHERE id = 1
+           LIMIT 1`,
+        );
+
+        const row = result.rows[0];
+        if (!row) {
+          return {
+            registrationOpen: true,
+            communityPlatform: envInvite.platform,
+            communityInviteUrl: envInvite.inviteUrl ?? "",
+            welcomeMessageTemplate: DEFAULT_WELCOME_TEMPLATE,
+            emailNotificationsEnabled: true,
+            notificationEmail: "",
+            autoEmailOnApprove: false,
+            effectiveInviteUrl: envInvite.inviteUrl,
+            effectiveNotificationEmail: fallbackNotifyEmail,
+            updatedAt: null,
+          };
+        }
+
+        const dbInvite = normalizeCommunityInviteUrl(
+          row.community_invite_url ?? "",
+        );
+        const fallbackEnvInvite = envInvite.inviteUrl
+          ? normalizeCommunityInviteUrl(envInvite.inviteUrl)
+          : null;
+        const effectiveInviteUrl =
+          dbInvite && isValidHttpUrl(dbInvite) ? dbInvite : fallbackEnvInvite;
+        const dbNotifyEmail =
+          row.notification_email?.trim().toLowerCase() ?? "";
+
+        return {
+          registrationOpen: row.registration_open,
+          communityPlatform: row.community_platform,
+          communityInviteUrl: dbInvite,
+          welcomeMessageTemplate:
+            row.welcome_message_template || DEFAULT_WELCOME_TEMPLATE,
+          emailNotificationsEnabled: row.email_notifications_enabled ?? true,
+          notificationEmail: dbNotifyEmail,
+          autoEmailOnApprove: row.auto_email_on_approve ?? false,
+          effectiveInviteUrl,
+          effectiveNotificationEmail: dbNotifyEmail || fallbackNotifyEmail,
+          updatedAt: row.updated_at,
+        };
+      },
     );
-
-    const row = result.rows[0];
-    if (!row) {
-      return {
-        registrationOpen: true,
-        communityPlatform: envInvite.platform,
-        communityInviteUrl: envInvite.inviteUrl ?? "",
-        welcomeMessageTemplate: DEFAULT_WELCOME_TEMPLATE,
-        emailNotificationsEnabled: true,
-        notificationEmail: "",
-        autoEmailOnApprove: false,
-        effectiveInviteUrl: envInvite.inviteUrl,
-        effectiveNotificationEmail: fallbackNotifyEmail,
-        updatedAt: null,
-      };
-    }
-
-    const dbInvite = normalizeCommunityInviteUrl(
-      row.community_invite_url ?? "",
-    );
-    const fallbackEnvInvite = envInvite.inviteUrl
-      ? normalizeCommunityInviteUrl(envInvite.inviteUrl)
-      : null;
-    const effectiveInviteUrl =
-      dbInvite && isValidHttpUrl(dbInvite) ? dbInvite : fallbackEnvInvite;
-    const dbNotifyEmail = row.notification_email?.trim().toLowerCase() ?? "";
-
-    return {
-      registrationOpen: row.registration_open,
-      communityPlatform: row.community_platform,
-      communityInviteUrl: dbInvite,
-      welcomeMessageTemplate:
-        row.welcome_message_template || DEFAULT_WELCOME_TEMPLATE,
-      emailNotificationsEnabled: row.email_notifications_enabled ?? true,
-      notificationEmail: dbNotifyEmail,
-      autoEmailOnApprove: row.auto_email_on_approve ?? false,
-      effectiveInviteUrl,
-      effectiveNotificationEmail: dbNotifyEmail || fallbackNotifyEmail,
-      updatedAt: row.updated_at,
-    };
   } catch {
     return {
       registrationOpen: true,
@@ -167,5 +178,7 @@ export async function updateCommunitySettings(input: {
     ],
   );
 
+  invalidateCacheKey(SETTINGS_CACHE_KEY);
+  invalidateCacheKey("public:stats");
   return getCommunitySettings();
 }

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AdminDashboard } from "@/components/AdminDashboard";
+import { AdminDashboardSkeleton } from "@/components/Skeletons";
 import { getAdminBootstrapData } from "@/lib/auth";
 import type {
   FollowUpStatus,
@@ -97,43 +98,13 @@ async function AdminGate({
   );
 }
 
-function DashboardLoading() {
-  return (
-    <div className="flex min-h-screen bg-[#000B27] text-white">
-      <div className="hidden w-64 shrink-0 border-l border-white/[0.08] bg-[#04143D]/60 p-4 lg:block">
-        <div className="h-9 w-32 animate-pulse rounded-xl bg-white/10" />
-        <div className="mt-8 space-y-2.5">
-          {Array.from({ length: 4 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="h-10 animate-pulse rounded-xl bg-white/[0.06]"
-            />
-          ))}
-        </div>
-      </div>
-      <div className="flex-1 p-6 space-y-6">
-        <div className="h-12 w-full animate-pulse rounded-2xl bg-[#04143D]/70" />
-        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="h-24 animate-pulse rounded-2xl bg-[#04143D]/70"
-            />
-          ))}
-        </div>
-        <div className="h-52 animate-pulse rounded-2xl bg-[#04143D]/70" />
-      </div>
-    </div>
-  );
-}
-
 export default function AdminHomePage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   return (
-    <Suspense fallback={<DashboardLoading />}>
+    <Suspense fallback={<AdminDashboardSkeleton />}>
       <AdminGate searchParamsPromise={searchParams} />
     </Suspense>
   );

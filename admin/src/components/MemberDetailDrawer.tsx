@@ -30,6 +30,12 @@ import {
   type ProjectStage,
   type WhatsAppTemplateKey,
 } from "@/lib/backend";
+import { ActivityDrawerSkeleton } from "@/components/Skeletons";
+import {
+  invalidateClientCache,
+  readClientCache,
+  writeClientCache,
+} from "@/lib/clientCache";
 import {
   DEFAULT_MEMBER_TAGS,
   FOLLOW_UP_OPTIONS,
@@ -139,9 +145,17 @@ export function MemberDetailDrawer({
     message: string;
   } | null>(null);
 
-  // Activity Log state (React 19 safe async load)
-  const [activityLogs, setActivityLogs] = useState<MemberActivityEntry[]>([]);
-  const [loadedActivityKey, setLoadedActivityKey] = useState("");
+  // Activity Log state (React 19 safe async load + client cache)
+  const initialActivityCache = readClientCache<MemberActivityEntry[]>(
+    `activity:${member.id}:0`,
+    30_000,
+  );
+  const [activityLogs, setActivityLogs] = useState<MemberActivityEntry[]>(
+    () => initialActivityCache?.value ?? [],
+  );
+  const [loadedActivityKey, setLoadedActivityKey] = useState(() =>
+    initialActivityCache?.isFresh ? `${member.id}:0` : "",
+  );
   const [activityNonce, setActivityNonce] = useState(0);
   const currentActivityKey = `${member.id}:${activityNonce}`;
   const isLoadingActivity =
@@ -152,22 +166,35 @@ export function MemberDetailDrawer({
       return;
     }
 
+    const controller = new AbortController();
     let cancelled = false;
+    const cacheKey = `activity:${currentActivityKey}`;
+
     async function loadActivity() {
+      const cached = readClientCache<MemberActivityEntry[]>(cacheKey, 15_000);
+      if (cached?.isFresh) {
+        await Promise.resolve();
+        if (cancelled) return;
+        setActivityLogs(cached.value);
+        setLoadedActivityKey(currentActivityKey);
+        return;
+      }
+
       try {
-        const res = await fetch(
-          `/api/members/${member.id}/activity`,
-          { cache: "no-store" },
-        );
+        const res = await fetch(`/api/members/${member.id}/activity`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         const data = (await res.json()) as {
           ok?: boolean;
           logs?: MemberActivityEntry[];
         };
         if (!cancelled && res.ok && data.ok && Array.isArray(data.logs)) {
           setActivityLogs(data.logs);
+          writeClientCache(cacheKey, data.logs);
         }
       } catch {
-        // Silent fallback
+        // Silent fallback or abort
       } finally {
         if (!cancelled) {
           setLoadedActivityKey(currentActivityKey);
@@ -178,6 +205,7 @@ export function MemberDetailDrawer({
     void loadActivity();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [activeTab, currentActivityKey, loadedActivityKey, member.id]);
 
@@ -192,6 +220,7 @@ export function MemberDetailDrawer({
     setAssignedTo(updated.assignedTo ?? "");
     setTags(updated.tags ?? []);
     setNotes(updated.adminNotes);
+    invalidateClientCache(`activity:${member.id}`);
     onUpdated(updated);
     setActivityNonce((n) => n + 1);
   }
@@ -1017,11 +1046,8 @@ export function MemberDetailDrawer({
                 </button>
               </div>
 
-              {isLoadingActivity ? (
-                <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-300">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#FDC903]" />
-                  <span>جاري تحميل سجل الإجراءات...</span>
-                </div>
+              {isLoadingActivity && activityLogs.length === 0 ? (
+                <ActivityDrawerSkeleton />
               ) : activityLogs.length === 0 ? (
                 <div className="rounded-2xl border border-white/10 bg-[#020D2B]/70 p-6 text-center text-xs text-slate-400">
                   لا توجد إجراءات مسجلة على هذا العضو بعد.

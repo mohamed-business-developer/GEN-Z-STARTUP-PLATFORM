@@ -104,7 +104,7 @@ export function CommunityStatsView({
 
     async function refreshStats() {
       try {
-        const res = await fetch("/api/stats", { cache: "no-store" });
+        const res = await fetch("/api/stats?fresh=1", { cache: "no-store" });
         if (!res.ok) return;
         const data = (await res.json()) as {
           ok?: boolean;
@@ -304,6 +304,60 @@ export function CommunityStatsView({
             </div>
           </div>
         </ScrollReveal>
+      </div>
+    </section>
+  );
+}
+
+export function CommunityStatsSkeleton() {
+  return (
+    <section
+      id="community"
+      aria-busy="true"
+      aria-label="جاري تحميل إحصائيات المجتمع"
+      className="section-defer py-10 sm:py-16"
+    >
+      <div className="mx-auto max-w-5xl px-4 sm:px-6">
+        <div className="relative overflow-hidden rounded-3xl border border-white/12 bg-[#04143D]/75 p-5 sm:p-8 lg:p-10">
+          <div className="mb-7 flex flex-col items-start justify-between gap-4 sm:mb-8 sm:flex-row sm:items-end">
+            <div className="space-y-3">
+              <div className="skeleton-shimmer h-6 w-40 rounded-full" />
+              <div className="skeleton-shimmer h-8 w-64 rounded-xl sm:w-80" />
+            </div>
+            <div className="skeleton-shimmer h-5 w-32 rounded-lg" />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className={`rounded-2xl border border-white/10 bg-[#020D2B]/90 p-5 ${
+                  idx === 2 ? "sm:col-span-2 lg:col-span-1" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="skeleton-shimmer h-4 w-28 rounded-md" />
+                  <div className="skeleton-shimmer h-9 w-9 rounded-xl" />
+                </div>
+                <div className="skeleton-shimmer mt-5 h-9 w-20 rounded-lg" />
+                <div className="skeleton-shimmer mt-3 h-3.5 w-44 rounded-md" />
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-5 rounded-2xl border border-white/10 bg-[#020D2B]/70 p-4 sm:mt-6 sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="skeleton-shimmer h-4 w-44 rounded-md" />
+              <div className="skeleton-shimmer h-3.5 w-28 rounded-md" />
+            </div>
+            <div className="skeleton-shimmer h-2.5 w-full rounded-full" />
+            <div className="mt-3 flex flex-wrap gap-5">
+              <div className="skeleton-shimmer h-3.5 w-20 rounded-md" />
+              <div className="skeleton-shimmer h-3.5 w-28 rounded-md" />
+              <div className="skeleton-shimmer h-3.5 w-24 rounded-md" />
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );

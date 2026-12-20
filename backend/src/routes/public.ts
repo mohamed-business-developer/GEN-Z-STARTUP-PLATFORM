@@ -2,6 +2,10 @@ import { waitUntil } from "@vercel/functions";
 import { Router } from "express";
 import { getPool } from "../db/pool.js";
 import { getCommunitySettings } from "../db/settings.js";
+import {
+  getOrLoadCached,
+  invalidateAllDerivedCaches,
+} from "../lib/cache.js";
 import { getGovernorateNameAr } from "../lib/governorates.js";
 import { sendNewMemberNotificationEmail } from "../lib/mailer.js";
 import { registerSchema } from "../lib/validation.js";
@@ -21,41 +25,56 @@ const registerRateLimiter = createRateLimiter({
   message: "وصلت للحد الأقصى لمحاولات التسجيل. انتظر قليلاً وحاول مرة أخرى.",
 });
 
-publicRouter.get("/stats", statsRateLimiter, async (_req, res, next) => {
+publicRouter.get("/stats", statsRateLimiter, async (req, res, next) => {
   try {
-    const [result, settings] = await Promise.all([
-      getPool().query<{
-        total_members: string;
-        approved_members: string;
-        idea_count: string;
-        mvp_count: string;
-        live_count: string;
-      }>(`
-        SELECT
-          COUNT(*) FILTER (WHERE status != 'rejected')::text AS total_members,
-          COUNT(*) FILTER (WHERE status = 'approved')::text AS approved_members,
-          COUNT(*) FILTER (WHERE stage = 'idea' AND status != 'rejected')::text AS idea_count,
-          COUNT(*) FILTER (WHERE stage = 'mvp' AND status != 'rejected')::text AS mvp_count,
-          COUNT(*) FILTER (WHERE stage = 'live' AND status != 'rejected')::text AS live_count
-        FROM members
-      `),
-      getCommunitySettings(),
-    ]);
+    const bypassCache = req.query.fresh === "1";
+    const loader = async () => {
+      const [result, settings] = await Promise.all([
+        getPool().query<{
+          total_members: string;
+          approved_members: string;
+          idea_count: string;
+          mvp_count: string;
+          live_count: string;
+        }>(`
+          SELECT
+            COUNT(*) FILTER (WHERE status != 'rejected')::text AS total_members,
+            COUNT(*) FILTER (WHERE status = 'approved')::text AS approved_members,
+            COUNT(*) FILTER (WHERE stage = 'idea' AND status != 'rejected')::text AS idea_count,
+            COUNT(*) FILTER (WHERE stage = 'mvp' AND status != 'rejected')::text AS mvp_count,
+            COUNT(*) FILTER (WHERE stage = 'live' AND status != 'rejected')::text AS live_count
+          FROM members
+        `),
+        getCommunitySettings(),
+      ]);
 
-    const row = result.rows[0];
-    const idea = Number(row?.idea_count ?? 0);
-    const mvp = Number(row?.mvp_count ?? 0);
-    const live = Number(row?.live_count ?? 0);
+      const row = result.rows[0];
+      const idea = Number(row?.idea_count ?? 0);
+      const mvp = Number(row?.mvp_count ?? 0);
+      const live = Number(row?.live_count ?? 0);
 
-    res.json({
-      ok: true,
-      stats: {
+      return {
         totalMembers: Number(row?.total_members ?? 0),
         approvedMembers: Number(row?.approved_members ?? 0),
         activeProjects: mvp + live,
         byStage: { idea, mvp, live },
         registrationOpen: settings.registrationOpen,
-      },
+      };
+    };
+
+    const stats = bypassCache
+      ? await loader()
+      : await getOrLoadCached("public:stats", 15_000, loader);
+
+    res.setHeader(
+      "Cache-Control",
+      bypassCache
+        ? "no-store"
+        : "public, max-age=15, s-maxage=15, stale-while-revalidate=60",
+    );
+    res.json({
+      ok: true,
+      stats,
     });
   } catch (error) {
     next(error);
@@ -126,6 +145,7 @@ publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
     );
 
     const member = inserted.rows[0];
+    invalidateAllDerivedCaches();
     const finalInviteUrl = settings.effectiveInviteUrl;
     const governorateName =
       governorate && governorate !== "unspecified"

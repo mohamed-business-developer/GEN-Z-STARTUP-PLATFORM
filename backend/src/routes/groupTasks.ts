@@ -269,11 +269,17 @@ groupTasksRouter.get("/", async (req, res, next) => {
         )
       : Promise.resolve(null);
 
-    const [tasksRes, countsMap, assigneesRes] = await Promise.all([
+    const [tasksRes, assigneesRes] = await Promise.all([
       tasksPromise,
-      loadGovernorateMemberCounts(),
       assigneesPromise,
     ]);
+
+    const needsMemberCounts = tasksRes.rows.some(
+      (row) => row.metric_type !== "manual",
+    );
+    const countsMap: MemberCountsMap = needsMemberCounts
+      ? await loadGovernorateMemberCounts()
+      : new Map();
 
     res.json({
       ok: true,

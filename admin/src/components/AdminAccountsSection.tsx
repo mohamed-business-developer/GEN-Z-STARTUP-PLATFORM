@@ -15,16 +15,28 @@ import {
   X,
 } from "lucide-react";
 import type { AdminAccount, AdminRole, AdminUser } from "@/lib/backend";
+import { AdminCardsSkeleton } from "@/components/Skeletons";
+import {
+  invalidateClientCache,
+  readClientCache,
+  writeClientCache,
+} from "@/lib/clientCache";
 import { formatArabicDate } from "@/lib/constants";
+
+const ADMINS_CACHE_KEY = "admins:list";
 
 export function AdminAccountsSection({
   currentAdmin,
 }: {
   currentAdmin: AdminUser;
 }) {
-  const [accounts, setAccounts] = useState<AdminAccount[]>([]);
+  const [accounts, setAccounts] = useState<AdminAccount[]>(
+    () => readClientCache<AdminAccount[]>(ADMINS_CACHE_KEY, 60_000)?.value ?? [],
+  );
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [resolvedNonce, setResolvedNonce] = useState(-1);
+  const [resolvedNonce, setResolvedNonce] = useState(() =>
+    readClientCache<AdminAccount[]>(ADMINS_CACHE_KEY, 20_000)?.isFresh ? 0 : -1,
+  );
   const isLoading = resolvedNonce !== reloadNonce;
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -44,11 +56,19 @@ export function AdminAccountsSection({
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (resolvedNonce === reloadNonce) {
+      return;
+    }
+
+    const controller = new AbortController();
     let cancelled = false;
 
     async function loadAccounts() {
       try {
-        const response = await fetch("/api/admins", { cache: "no-store" });
+        const response = await fetch("/api/admins", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         const data = (await response.json()) as {
           ok?: boolean;
           message?: string;
@@ -62,9 +82,10 @@ export function AdminAccountsSection({
         } else {
           setError(null);
           setAccounts(data.admins);
+          writeClientCache(ADMINS_CACHE_KEY, data.admins);
         }
-      } catch {
-        if (!cancelled) {
+      } catch (err) {
+        if (!cancelled && !(err instanceof DOMException && err.name === "AbortError")) {
           setError("تعذر الاتصال بالسيرفر لجلب حسابات الإدارة.");
         }
       } finally {
@@ -77,10 +98,12 @@ export function AdminAccountsSection({
     void loadAccounts();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [reloadNonce]);
+  }, [reloadNonce, resolvedNonce]);
 
   function triggerReload() {
+    invalidateClientCache("admins:");
     setReloadNonce((n) => n + 1);
   }
 
@@ -262,11 +285,8 @@ export function AdminAccountsSection({
       )}
 
       {/* Accounts List */}
-      {isLoading ? (
-        <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/10 bg-[#04143D]/70 py-14 text-sm text-slate-300">
-          <Loader2 className="h-5 w-5 animate-spin text-[#FDC903]" />
-          <span>جاري تحميل حسابات الإدارة...</span>
-        </div>
+      {isLoading && accounts.length === 0 ? (
+        <AdminCardsSkeleton count={4} />
       ) : (
         <div className="grid gap-3.5 md:grid-cols-2">
           {accounts.map((acc) => {

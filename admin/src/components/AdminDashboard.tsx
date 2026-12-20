@@ -1,11 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Menu, RefreshCw } from "lucide-react";
 import { AdminSidebar, type AdminTab } from "@/components/AdminSidebar";
 import { OverviewSection } from "@/components/OverviewSection";
+import {
+  AdminAccountsSkeleton,
+  AuditLogsSkeleton,
+  MembersSectionSkeleton,
+  SettingsSkeleton,
+  TasksSectionSkeleton,
+} from "@/components/Skeletons";
 import type {
   AdminUser,
   CommunityMember,
@@ -17,20 +30,16 @@ import type {
   ProjectStage,
   WhatsAppTemplateKey,
 } from "@/lib/backend";
+import {
+  invalidateClientCache,
+  readClientCache,
+  writeClientCache,
+} from "@/lib/clientCache";
 import { downloadMembersCsv } from "@/lib/csv";
-
-function SectionLoadingFallback() {
-  return (
-    <div className="space-y-4">
-      <div className="h-16 animate-pulse rounded-2xl bg-[#04143D]/70" />
-      <div className="h-72 animate-pulse rounded-2xl bg-[#04143D]/70" />
-    </div>
-  );
-}
 
 const MembersSection = dynamic(
   () => import("@/components/MembersSection").then((m) => m.MembersSection),
-  { loading: () => <SectionLoadingFallback /> },
+  { loading: () => <MembersSectionSkeleton /> },
 );
 
 const TasksTargetsSection = dynamic(
@@ -38,7 +47,7 @@ const TasksTargetsSection = dynamic(
     import("@/components/TasksTargetsSection").then(
       (m) => m.TasksTargetsSection,
     ),
-  { loading: () => <SectionLoadingFallback /> },
+  { loading: () => <TasksSectionSkeleton /> },
 );
 
 const AdminAccountsSection = dynamic(
@@ -46,18 +55,18 @@ const AdminAccountsSection = dynamic(
     import("@/components/AdminAccountsSection").then(
       (m) => m.AdminAccountsSection,
     ),
-  { loading: () => <SectionLoadingFallback /> },
+  { loading: () => <AdminAccountsSkeleton /> },
 );
 
 const AuditLogsSection = dynamic(
   () =>
     import("@/components/AuditLogsSection").then((m) => m.AuditLogsSection),
-  { loading: () => <SectionLoadingFallback /> },
+  { loading: () => <AuditLogsSkeleton /> },
 );
 
 const SettingsSection = dynamic(
   () => import("@/components/SettingsSection").then((m) => m.SettingsSection),
-  { loading: () => <SectionLoadingFallback /> },
+  { loading: () => <SettingsSkeleton /> },
 );
 
 const MemberDetailDrawer = dynamic(() =>
@@ -309,15 +318,41 @@ export function AdminDashboard({
   }, [debouncedSearch, searchInput, syncUrl]);
 
   useEffect(() => {
+    if (initialMembersData && initialQueryKey) {
+      writeClientCache(`members:${initialQueryKey}`, initialMembersData);
+    }
+  }, [initialMembersData, initialQueryKey]);
+
+  useEffect(() => {
     if (resolvedKey === queryKey) {
       return;
     }
 
+    const controller = new AbortController();
     let cancelled = false;
+    const cacheKey = `members:${queryKey}`;
     const needsSummary =
       !hasSummaryRef.current || reloadKey !== lastFetchedReloadKeyRef.current;
 
     async function fetchMembers() {
+      const cached =
+        reloadKey === lastFetchedReloadKeyRef.current
+          ? readClientCache<MembersResponse>(cacheKey, 15_000)
+          : null;
+      if (cached?.isFresh) {
+        await Promise.resolve();
+        if (cancelled) return;
+        setError(null);
+        setData((prev) => ({
+          ...cached.value,
+          summary: cached.value.summary ?? prev?.summary,
+        }));
+        setSelectedIds([]);
+        setConfirmBulkDelete(false);
+        setResolvedKey(queryKey);
+        return;
+      }
+
       try {
         const params = new URLSearchParams({
           page: String(page),
@@ -338,6 +373,7 @@ export function AdminDashboard({
 
         const response = await fetch(`/api/members?${params.toString()}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
 
         if (response.status === 401) {
@@ -359,15 +395,22 @@ export function AdminDashboard({
           if (json.summary) {
             hasSummaryRef.current = true;
           }
-          setData((prev) => ({
-            ...json,
-            summary: json.summary ?? prev?.summary,
-          }));
+          setData((prev) => {
+            const merged = {
+              ...json,
+              summary: json.summary ?? prev?.summary,
+            };
+            writeClientCache(cacheKey, merged);
+            return merged;
+          });
           setSelectedIds([]);
           setConfirmBulkDelete(false);
         }
-      } catch {
-        if (!cancelled) {
+      } catch (err) {
+        if (
+          !cancelled &&
+          !(err instanceof DOMException && err.name === "AbortError")
+        ) {
           setError("تعذر الاتصال بالسيرفر. تأكد من تشغيل الـ Backend.");
         }
       } finally {
@@ -380,6 +423,7 @@ export function AdminDashboard({
     void fetchMembers();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [
     page,
@@ -432,12 +476,17 @@ export function AdminDashboard({
   }, [reloadKey]);
 
   function triggerReload() {
+    invalidateClientCache("members:");
+    invalidateClientCache("activity:");
+    invalidateClientCache("audit:");
     setReloadKey((prev) => prev + 1);
   }
 
   function selectTab(nextTab: AdminTab) {
     if (!isSuper && SUPER_ONLY_TABS.includes(nextTab)) return;
-    setActiveTab(nextTab);
+    startTransition(() => {
+      setActiveTab(nextTab);
+    });
     syncUrl({ tab: nextTab });
   }
 
@@ -820,10 +869,13 @@ export function AdminDashboard({
             <OverviewSection
               summary={summary}
               recentMembers={members}
+              isLoading={isLoading}
               onOpenMembersFilter={(nextStatus) => {
-                setStatusFilter(nextStatus);
-                setPage(1);
-                setActiveTab("members");
+                startTransition(() => {
+                  setStatusFilter(nextStatus);
+                  setPage(1);
+                  setActiveTab("members");
+                });
                 syncUrl({ tab: "members", status: nextStatus, page: 1 });
               }}
               onSelectMember={(member) => {

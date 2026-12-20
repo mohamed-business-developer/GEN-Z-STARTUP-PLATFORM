@@ -1,4 +1,5 @@
 import {
+  CommunityStatsSkeleton,
   CommunityStatsView,
   type PublicCommunityStats,
 } from "@/components/CommunityStatsView";
@@ -35,5 +36,5 @@ export async function CommunityStats() {
 }
 
 export function CommunityStatsFallback() {
-  return <CommunityStatsView stats={null} />;
+  return <CommunityStatsSkeleton />;
 }

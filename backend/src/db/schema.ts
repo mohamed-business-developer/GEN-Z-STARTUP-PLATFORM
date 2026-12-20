@@ -103,6 +103,9 @@ CREATE INDEX IF NOT EXISTS idx_members_follow_up
 CREATE INDEX IF NOT EXISTS idx_members_assigned
   ON members (assigned_to);
 
+CREATE INDEX IF NOT EXISTS idx_members_tags_gin
+  ON members USING GIN (tags);
+
 CREATE TABLE IF NOT EXISTS community_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   registration_open BOOLEAN NOT NULL DEFAULT TRUE,
@@ -205,6 +208,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_gov
 
 CREATE INDEX IF NOT EXISTS idx_audit_entity
   ON admin_audit_logs (entity_type, entity_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_audit_entity_type_created
+  ON admin_audit_logs (entity_type, created_at DESC);
 `;
 
 export async function ensureSchema(): Promise<void> {

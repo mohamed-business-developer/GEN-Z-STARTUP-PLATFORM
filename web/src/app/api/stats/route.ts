@@ -1,3 +1,5 @@
+import type { NextRequest } from "next/server";
+
 function getBackendApiUrl(): string {
   return (
     process.env.BACKEND_API_URL?.trim().replace(/\/+$/, "") ||
@@ -5,9 +7,14 @@ function getBackendApiUrl(): string {
   );
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const fresh = request.nextUrl.searchParams.get("fresh") === "1";
+  const upstreamUrl = fresh
+    ? `${getBackendApiUrl()}/api/public/stats?fresh=1`
+    : `${getBackendApiUrl()}/api/public/stats`;
+
   try {
-    const response = await fetch(`${getBackendApiUrl()}/api/public/stats`, {
+    const response = await fetch(upstreamUrl, {
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
     });
@@ -20,7 +27,14 @@ export async function GET() {
     }
 
     const data = (await response.json()) as Record<string, unknown>;
-    return Response.json(data, { status: 200 });
+    return Response.json(data, {
+      status: 200,
+      headers: {
+        "Cache-Control": fresh
+          ? "no-store"
+          : "public, s-maxage=15, stale-while-revalidate=60",
+      },
+    });
   } catch {
     return Response.json(
       { ok: false, message: "السيرفر غير متاح حالياً." },

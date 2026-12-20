@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import logoImg from "@/assets/logo.png";
 import type { AdminUser } from "@/lib/backend";
+import { preloadAdminTab, preloadChangePasswordModal } from "@/lib/preload";
 
 export type AdminTab =
   | "overview"
@@ -128,6 +129,8 @@ export function AdminSidebar({
               <button
                 key={item.id}
                 type="button"
+                onMouseEnter={() => preloadAdminTab(item.id)}
+                onFocus={() => preloadAdminTab(item.id)}
                 onClick={() => {
                   onSelectTab(item.id);
                   onCloseMobile?.();
@@ -185,6 +188,8 @@ export function AdminSidebar({
 
         <button
           type="button"
+          onMouseEnter={preloadChangePasswordModal}
+          onFocus={preloadChangePasswordModal}
           onClick={() => {
             onOpenChangePassword();
             onCloseMobile?.();

@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { Router } from "express";
 import { logAdminAction } from "../db/audit.js";
 import { getPool } from "../db/pool.js";
+import { invalidateCachePrefix } from "../lib/cache.js";
 import { normalizeAdminRole } from "../lib/roles.js";
 import {
   createAdminSchema,
@@ -114,6 +115,7 @@ adminAccountsRouter.post("/", async (req, res, next) => {
       );
 
       const created = serializeAdminAccount(inserted.rows[0]);
+      invalidateCachePrefix("admin:summary:");
       void logAdminAction({
         actor: authAdmin,
         action: "admin.created",
@@ -253,6 +255,7 @@ adminAccountsRouter.patch("/:id", async (req, res, next) => {
       );
 
       invalidateAdminAuthCache(idCheck.data);
+      invalidateCachePrefix("admin:summary:");
       const serialized = serializeAdminAccount(updated.rows[0]);
       void logAdminAction({
         actor: authAdmin,
@@ -329,6 +332,7 @@ adminAccountsRouter.delete("/:id", async (req, res, next) => {
 
     await pool.query("DELETE FROM admins WHERE id = $1", [idCheck.data]);
     invalidateAdminAuthCache(idCheck.data);
+    invalidateCachePrefix("admin:summary:");
 
     void logAdminAction({
       actor: authAdmin,
