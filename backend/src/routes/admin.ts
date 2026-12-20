@@ -18,9 +18,9 @@ import {
   sendTestNotificationEmail,
 } from "../lib/mailer.js";
 import {
-  canAccessGovernorate,
+  hasPermission,
   isSuperAdmin,
-  resolveScopedGovernorateFilter,
+  normalizeAdminRole,
   type ScopedAdminIdentity,
 } from "../lib/roles.js";
 import {
@@ -45,7 +45,7 @@ import {
 import {
   getAuthAdmin,
   requireAdmin,
-  requireSuperAdmin,
+  requirePermission,
 } from "../middleware/auth.js";
 import { adminAccountsRouter } from "./adminAccounts.js";
 import { groupTasksRouter } from "./groupTasks.js";
@@ -191,7 +191,7 @@ function sanitizeSettingsForRole(
   settings: CommunitySettings,
   admin: ScopedAdminIdentity,
 ): CommunitySettings {
-  if (isSuperAdmin(admin)) {
+  if (hasPermission(admin, "settings.manage")) {
     return settings;
   }
   return {
@@ -202,7 +202,7 @@ function sanitizeSettingsForRole(
 }
 
 function buildMemberFilterClause(
-  admin: ScopedAdminIdentity,
+  _admin: ScopedAdminIdentity,
   filters: {
     search: string;
     stage: "all" | "idea" | "mvp" | "live";
@@ -212,33 +212,18 @@ function buildMemberFilterClause(
     tag?: string;
     governorate: string;
   },
-):
-  | {
-      allowed: true;
-      whereClause: string;
-      params: unknown[];
-      scopeWhereClause: string;
-      scopeParams: unknown[];
-    }
-  | { allowed: false } {
-  const govScope = resolveScopedGovernorateFilter(admin, filters.governorate);
-  if (!govScope.allowed) {
-    return { allowed: false };
+): {
+  allowed: true;
+  whereClause: string;
+  params: unknown[];
+} {
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+
+  if (filters.governorate && filters.governorate !== "all") {
+    params.push(filters.governorate);
+    conditions.push(`m.governorate = $${params.length}`);
   }
-
-  const scopeConditions: string[] = [];
-  const scopeParams: unknown[] = [];
-
-  if (govScope.mode === "single") {
-    scopeParams.push(govScope.code);
-    scopeConditions.push(`m.governorate = $${scopeParams.length}`);
-  } else if (govScope.mode === "list") {
-    scopeParams.push(govScope.codes);
-    scopeConditions.push(`m.governorate = ANY($${scopeParams.length}::text[])`);
-  }
-
-  const conditions = [...scopeConditions];
-  const params = [...scopeParams];
 
   if (filters.stage !== "all") {
     params.push(filters.stage);
@@ -282,11 +267,6 @@ function buildMemberFilterClause(
     whereClause:
       conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "",
     params,
-    scopeWhereClause:
-      scopeConditions.length > 0
-        ? `WHERE ${scopeConditions.join(" AND ")}`
-        : "",
-    scopeParams,
   };
 }
 
@@ -306,12 +286,7 @@ async function queryMembersDashboardPayload(
     includeSummary: boolean;
   },
 ) {
-  const filterResult = buildMemberFilterClause(admin, filters);
-  if (!filterResult.allowed) {
-    return null;
-  }
-
-  const { whereClause, params } = filterResult;
+  const { whereClause, params } = buildMemberFilterClause(admin, filters);
   const orderBy = ORDER_BY_CLAUSE[filters.sort];
   const offset = (filters.page - 1) * filters.limit;
   const pool = getPool();
@@ -347,42 +322,8 @@ async function queryMembersDashboardPayload(
     };
   }
 
-  const roleGovScope = resolveScopedGovernorateFilter(admin, "all");
-  const roleScopeConditions: string[] = [];
-  const roleScopeParams: unknown[] = [];
-  if (roleGovScope.allowed && roleGovScope.mode === "list") {
-    roleScopeParams.push(roleGovScope.codes);
-    roleScopeConditions.push(
-      `m.governorate = ANY($${roleScopeParams.length}::text[])`,
-    );
-  }
-  const effectiveSummaryWhere =
-    isSuperAdmin(admin) || roleScopeConditions.length === 0
-      ? ""
-      : `WHERE ${roleScopeConditions.join(" AND ")}`;
-  const summaryParams =
-    isSuperAdmin(admin) || roleScopeConditions.length === 0
-      ? []
-      : roleScopeParams;
-
-  const trendScopeJoin = isSuperAdmin(admin)
-    ? ""
-    : roleGovScope.allowed && roleGovScope.mode === "list"
-      ? "AND m.governorate = ANY($1::text[])"
-      : "";
-  const trendParams =
-    isSuperAdmin(admin) || !(roleGovScope.allowed && roleGovScope.mode === "list")
-      ? []
-      : [roleGovScope.codes];
-
-  const summaryScopeKey = isSuperAdmin(admin)
-    ? "super"
-    : roleGovScope.allowed && roleGovScope.mode === "list"
-      ? `govs:${[...roleGovScope.codes].sort().join(",")}`
-      : "all";
-
   const summaryPromise = getOrLoadCached(
-    `admin:summary:${summaryScopeKey}`,
+    "admin:summary:community",
     10_000,
     async () => {
       const [
@@ -418,17 +359,13 @@ async function queryMembersDashboardPayload(
              COUNT(*) FILTER (WHERE m.follow_up_status = 'contacted')::text AS contacted_follow_up,
              COUNT(*) FILTER (WHERE m.follow_up_status = 'invited')::text AS invited_follow_up,
              COUNT(*) FILTER (WHERE m.follow_up_status = 'joined')::text AS joined_follow_up
-           FROM members m
-           ${effectiveSummaryWhere}`,
-          summaryParams,
+           FROM members m`,
         ),
         pool.query<MemberRow>(
           `SELECT ${MEMBER_SELECT_COLUMNS}
            ${MEMBER_FROM_JOIN}
-           ${effectiveSummaryWhere}
            ORDER BY m.created_at DESC
            LIMIT 6`,
-          summaryParams,
         ),
         pool.query<{
           date: string;
@@ -447,10 +384,8 @@ async function queryMembersDashboardPayload(
            FROM days d
            LEFT JOIN members m
              ON (m.created_at AT TIME ZONE 'Africa/Cairo')::date = d.day
-             ${trendScopeJoin}
            GROUP BY d.day
            ORDER BY d.day ASC`,
-          trendParams,
         ),
         pool.query<{ id: string; name: string; role: string }>(
           `SELECT id, name, role
@@ -486,9 +421,7 @@ async function queryMembersDashboardPayload(
         moderators: moderatorsResult.rows.map((a) => ({
           id: a.id,
           name: a.name,
-          role: (a.role === "group_admin" ? "group_admin" : "super_admin") as
-            | "group_admin"
-            | "super_admin",
+          role: normalizeAdminRole(a.role),
         })),
         recentMembers: recentMembersResult.rows.map(serializeMember),
         dailyRegistrations: dailyTrendResult.rows.map((item) => ({
@@ -537,29 +470,16 @@ adminRouter.get("/bootstrap", async (req, res, next) => {
       return;
     }
 
-    const safeBootstrapGov =
-      !isSuperAdmin(authAdmin) &&
-      parsed.data.governorate !== "all" &&
-      !canAccessGovernorate(authAdmin, parsed.data.governorate)
-        ? "all"
-        : parsed.data.governorate;
-
+    const canViewMembers = hasPermission(authAdmin, "members.view");
     const [membersData, rawSettings] = await Promise.all([
-      queryMembersDashboardPayload(authAdmin, {
-        ...parsed.data,
-        governorate: safeBootstrapGov,
-        includeSummary: true,
-      }),
+      canViewMembers
+        ? queryMembersDashboardPayload(authAdmin, {
+            ...parsed.data,
+            includeSummary: true,
+          })
+        : Promise.resolve(null),
       getCommunitySettings(),
     ]);
-
-    if (!membersData) {
-      res.status(403).json({
-        ok: false,
-        message: "ليس لديك صلاحية لعرض هذه البيانات.",
-      });
-      return;
-    }
 
     res.json({
       ok: true,
@@ -568,7 +488,8 @@ adminRouter.get("/bootstrap", async (req, res, next) => {
         name: authAdmin.name,
         email: authAdmin.email,
         role: authAdmin.role,
-        managedGovernorates: authAdmin.managedGovernorates,
+        permissions: authAdmin.permissions,
+        managedGovernorates: [],
       },
       membersData,
       settings: sanitizeSettingsForRole(rawSettings, authAdmin),
@@ -579,121 +500,105 @@ adminRouter.get("/bootstrap", async (req, res, next) => {
   }
 });
 
-adminRouter.get("/members", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
+adminRouter.get(
+  "/members",
+  requirePermission("members.view", "ليس لديك صلاحية عرض قائمة الأعضاء."),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+      const parsed = memberQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "معاملات البحث أو الفلترة غير صالحة.",
+        });
+        return;
+      }
 
-    const parsed = memberQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "معاملات البحث أو الفلترة غير صالحة.",
+      const payload = await queryMembersDashboardPayload(authAdmin, parsed.data);
+      res.json(payload);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.get(
+  "/members/export",
+  requirePermission(
+    "members.export",
+    "ليس لديك صلاحية تصدير بيانات أعضاء الـ Community.",
+  ),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+      const parsed = memberQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "معاملات التصدير غير صالحة.",
+        });
+        return;
+      }
+
+      const {
+        search,
+        stage,
+        status,
+        followUp,
+        assignedTo,
+        tag,
+        governorate,
+        sort,
+      } = parsed.data;
+      const { whereClause, params } = buildMemberFilterClause(authAdmin, {
+        search,
+        stage,
+        status,
+        followUp,
+        assignedTo,
+        tag,
+        governorate,
       });
-      return;
-    }
+      const orderBy = ORDER_BY_CLAUSE[sort];
 
-    const payload = await queryMembersDashboardPayload(authAdmin, parsed.data);
-    if (!payload) {
-      res.status(403).json({
-        ok: false,
-        message: "ليس لديك صلاحية للوصول إلى هذه المحافظة.",
+      const result = await getPool().query<MemberRow>(
+        `SELECT ${MEMBER_SELECT_COLUMNS}
+         ${MEMBER_FROM_JOIN}
+         ${whereClause}
+         ORDER BY ${orderBy}
+         LIMIT 5000`,
+        params,
+      );
+
+      res.json({
+        ok: true,
+        members: result.rows.map(serializeMember),
+        totalExported: result.rows.length,
       });
-      return;
+    } catch (error) {
+      next(error);
     }
+  },
+);
 
-    res.json(payload);
-  } catch (error) {
-    next(error);
-  }
-});
+adminRouter.post(
+  "/members",
+  requirePermission("members.manage", "ليس لديك صلاحية إضافة أعضاء جدد."),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+      const bodyCheck = createMemberSchema.safeParse(req.body ?? {});
+      if (!bodyCheck.success) {
+        res.status(400).json({
+          ok: false,
+          message:
+            bodyCheck.error.issues[0]?.message ?? "بيانات العضو غير صالحة.",
+        });
+        return;
+      }
 
-adminRouter.get("/members/export", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const parsed = memberQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "معاملات التصدير غير صالحة.",
-      });
-      return;
-    }
-
-    const { search, stage, status, followUp, assignedTo, tag, governorate, sort } =
-      parsed.data;
-    const filterResult = buildMemberFilterClause(authAdmin, {
-      search,
-      stage,
-      status,
-      followUp,
-      assignedTo,
-      tag,
-      governorate,
-    });
-    if (!filterResult.allowed) {
-      res.status(403).json({
-        ok: false,
-        message: "ليس لديك صلاحية لتصدير هذه البيانات.",
-      });
-      return;
-    }
-
-    const { whereClause, params } = filterResult;
-    const orderBy = ORDER_BY_CLAUSE[sort];
-
-    const result = await getPool().query<MemberRow>(
-      `SELECT ${MEMBER_SELECT_COLUMNS}
-       ${MEMBER_FROM_JOIN}
-       ${whereClause}
-       ORDER BY ${orderBy}
-       LIMIT 5000`,
-      params,
-    );
-
-    res.json({
-      ok: true,
-      members: result.rows.map(serializeMember),
-      totalExported: result.rows.length,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.post("/members", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const bodyCheck = createMemberSchema.safeParse(req.body ?? {});
-    if (!bodyCheck.success) {
-      res.status(400).json({
-        ok: false,
-        message: bodyCheck.error.issues[0]?.message ?? "بيانات العضو غير صالحة.",
-      });
-      return;
-    }
-
-    const data = bodyCheck.data;
-    if (!canAccessGovernorate(authAdmin, data.governorate)) {
-      res.status(403).json({
-        ok: false,
-        message: "لا يمكنك إضافة عضو في محافظة خارج نطاق إدارتك.",
-      });
-      return;
-    }
+      const data = bodyCheck.data;
 
     try {
       const inserted = await getPool().query<{ id: string }>(
@@ -763,62 +668,39 @@ adminRouter.post("/members", async (req, res, next) => {
   }
 });
 
-adminRouter.patch("/members/:id", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
+adminRouter.patch(
+  "/members/:id",
+  requirePermission("members.manage", "ليس لديك صلاحية تعديل بيانات الأعضاء."),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
 
-    const idCheck = uuidParamSchema.safeParse(req.params.id);
-    if (!idCheck.success) {
-      res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
-      return;
-    }
+      const idCheck = uuidParamSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
+        return;
+      }
 
-    const bodyCheck = updateMemberSchema.safeParse(req.body ?? {});
-    if (!bodyCheck.success) {
-      res.status(400).json({
-        ok: false,
-        message: bodyCheck.error.issues[0]?.message ?? "بيانات التحديث غير صالحة.",
-      });
-      return;
-    }
-
-    const pool = getPool();
-    const existingRes = await pool.query<{
-      governorate: string;
-      status: string;
-    }>("SELECT governorate, status FROM members WHERE id = $1 LIMIT 1", [
-      idCheck.data,
-    ]);
-    if (existingRes.rowCount === 0) {
-      res.status(404).json({ ok: false, message: "العضو غير موجود." });
-      return;
-    }
-
-    const previousStatus = existingRes.rows[0].status;
-    if (!isSuperAdmin(authAdmin)) {
-      const currentGov = existingRes.rows[0].governorate;
-      if (!canAccessGovernorate(authAdmin, currentGov)) {
-        res.status(403).json({
+      const bodyCheck = updateMemberSchema.safeParse(req.body ?? {});
+      if (!bodyCheck.success) {
+        res.status(400).json({
           ok: false,
-          message: "ليس لديك صلاحية لتعديل هذا العضو.",
+          message:
+            bodyCheck.error.issues[0]?.message ?? "بيانات التحديث غير صالحة.",
         });
         return;
       }
-      if (
-        bodyCheck.data.governorate !== undefined &&
-        !canAccessGovernorate(authAdmin, bodyCheck.data.governorate)
-      ) {
-        res.status(403).json({
-          ok: false,
-          message: "لا يمكنك نقل العضو خارج نطاق إدارتك.",
-        });
+
+      const pool = getPool();
+      const existingRes = await pool.query<{
+        status: string;
+      }>("SELECT status FROM members WHERE id = $1 LIMIT 1", [idCheck.data]);
+      if (existingRes.rowCount === 0) {
+        res.status(404).json({ ok: false, message: "العضو غير موجود." });
         return;
       }
-    }
+
+      const previousStatus = existingRes.rows[0].status;
 
     const updates: string[] = ["updated_at = NOW()"];
     const params: unknown[] = [];
@@ -936,715 +818,603 @@ adminRouter.patch("/members/:id", async (req, res, next) => {
   }
 });
 
-adminRouter.patch("/members/:id/status", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const idCheck = uuidParamSchema.safeParse(req.params.id);
-    if (!idCheck.success) {
-      res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
-      return;
-    }
-
-    const bodyCheck = updateStatusSchema.safeParse(req.body ?? {});
-    if (!bodyCheck.success) {
-      res.status(400).json({
-        ok: false,
-        message: bodyCheck.error.issues[0]?.message ?? "حالة العضو غير صالحة.",
-      });
-      return;
-    }
-
-    const pool = getPool();
-    const existingRes = await pool.query<{
-      governorate: string;
-      status: string;
-    }>("SELECT governorate, status FROM members WHERE id = $1 LIMIT 1", [
-      idCheck.data,
-    ]);
-    if (existingRes.rowCount === 0) {
-      res.status(404).json({ ok: false, message: "العضو غير موجود." });
-      return;
-    }
-
-    const previousStatus = existingRes.rows[0].status;
-    if (
-      !isSuperAdmin(authAdmin) &&
-      !canAccessGovernorate(authAdmin, existingRes.rows[0].governorate)
-    ) {
-      res.status(403).json({
-        ok: false,
-        message: "ليس لديك صلاحية لتحديث هذا العضو.",
-      });
-      return;
-    }
-
-    const updated = await pool.query<{ id: string }>(
-      `UPDATE members
-       SET status = $1, updated_at = NOW()
-       WHERE id = $2
-       RETURNING id`,
-      [bodyCheck.data.status, idCheck.data],
-    );
-
-    if (updated.rowCount === 0) {
-      res.status(404).json({ ok: false, message: "العضو غير موجود." });
-      return;
-    }
-
-    const member = (await fetchSerializedMemberById(updated.rows[0].id))!;
-    if (
-      bodyCheck.data.status === "approved" &&
-      previousStatus !== "approved"
-    ) {
-      scheduleAutoWelcomeEmailIfEnabled(member, authAdmin);
-    }
-
-    logAdminMutation({
-      actor: authAdmin,
-      action: "member.status_updated",
-      entityType: "member",
-      entityId: member.id,
-      governorateCode: member.governorate,
-      summary: `غيّر حالة العضو ${member.fullName} إلى ${member.status}`,
-    });
-
-    res.json({
-      ok: true,
-      member,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.post("/members/:id/email", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const idCheck = uuidParamSchema.safeParse(req.params.id);
-    if (!idCheck.success) {
-      res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
-      return;
-    }
-
-    const parsed = sendMemberEmailSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: parsed.error.issues[0]?.message ?? "بيانات الإيميل غير صالحة.",
-      });
-      return;
-    }
-
-    const member = await fetchSerializedMemberById(idCheck.data);
-    if (!member) {
-      res.status(404).json({ ok: false, message: "العضو غير موجود." });
-      return;
-    }
-
-    if (
-      !isSuperAdmin(authAdmin) &&
-      !canAccessGovernorate(authAdmin, member.governorate)
-    ) {
-      res.status(403).json({
-        ok: false,
-        message: "ليس لديك صلاحية لمراسلة هذا العضو.",
-      });
-      return;
-    }
-
-    const settings = await getCommunitySettings();
-    let result: { provider: "resend" | "smtp"; subject: string };
+adminRouter.patch(
+  "/members/:id/status",
+  requirePermission("members.manage", "ليس لديك صلاحية تغيير حالة العضو."),
+  async (req, res, next) => {
     try {
-      result = await sendMemberEmail({
-        to: member.email,
-        fullName: member.fullName,
-        preset: parsed.data.preset,
-        communityPlatform: settings.communityPlatform,
-        communityInviteUrl: settings.effectiveInviteUrl,
-        subject: parsed.data.subject,
-        body: parsed.data.body,
-        replyTo: settings.effectiveNotificationEmail ?? undefined,
-      });
-    } catch (mailError) {
-      res.status(400).json({
-        ok: false,
-        message:
-          mailError instanceof Error
-            ? mailError.message
-            : "تعذر إرسال الإيميل للعضو.",
-      });
-      return;
-    }
+      const authAdmin = getAuthAdmin(res)!;
 
-    const nextFollowUp =
-      parsed.data.preset === "welcome" ? "invited" : "contacted";
-    await getPool().query(
-      `UPDATE members
-       SET last_contacted_at = NOW(),
-           welcome_email_sent_at = CASE WHEN $2 = 'welcome' THEN NOW() ELSE welcome_email_sent_at END,
-           follow_up_status = CASE WHEN follow_up_status = 'pending' THEN $3 ELSE follow_up_status END,
-           updated_at = NOW()
-       WHERE id = $1`,
-      [member.id, parsed.data.preset, nextFollowUp],
-    );
-
-    const updatedMember = (await fetchSerializedMemberById(member.id))!;
-    logAdminMutation({
-      actor: authAdmin,
-      action: `member.email_${parsed.data.preset}`,
-      entityType: "member",
-      entityId: member.id,
-      summary: `أرسل إيميل (${result.subject}) إلى ${member.fullName}`,
-    });
-
-    res.json({
-      ok: true,
-      message: `تم إرسال الإيميل إلى ${member.email} عبر ${result.provider.toUpperCase()}.`,
-      member: updatedMember,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.post("/members/:id/contact", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const idCheck = uuidParamSchema.safeParse(req.params.id);
-    if (!idCheck.success) {
-      res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
-      return;
-    }
-
-    const parsed = recordMemberContactSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "بيانات تسجيل التواصل غير صالحة.",
-      });
-      return;
-    }
-
-    const member = await fetchSerializedMemberById(idCheck.data);
-    if (!member) {
-      res.status(404).json({ ok: false, message: "العضو غير موجود." });
-      return;
-    }
-
-    if (
-      !isSuperAdmin(authAdmin) &&
-      !canAccessGovernorate(authAdmin, member.governorate)
-    ) {
-      res.status(403).json({
-        ok: false,
-        message: "ليس لديك صلاحية لتحديث هذا العضو.",
-      });
-      return;
-    }
-
-    const targetFollowUp =
-      parsed.data.followUpStatus ??
-      (parsed.data.templateKey === "welcome" ||
-      parsed.data.templateKey === "invite_reminder"
-        ? "invited"
-        : "contacted");
-
-    await getPool().query(
-      `UPDATE members
-       SET last_contacted_at = NOW(),
-           follow_up_status = CASE
-             WHEN $2::text IS NOT NULL THEN $2::text
-             WHEN follow_up_status = 'pending' THEN $3::text
-             ELSE follow_up_status
-           END,
-           updated_at = NOW()
-       WHERE id = $1`,
-      [
-        member.id,
-        parsed.data.followUpStatus ?? null,
-        targetFollowUp,
-      ],
-    );
-
-    const updatedMember = (await fetchSerializedMemberById(member.id))!;
-    logAdminMutation({
-      actor: authAdmin,
-      action: `member.contact_${parsed.data.channel}`,
-      entityType: "member",
-      entityId: member.id,
-      summary: `تواصل مع ${member.fullName} عبر ${parsed.data.channel === "whatsapp" ? "الواتساب" : parsed.data.channel}${parsed.data.templateKey ? ` (${parsed.data.templateKey})` : ""}`,
-    });
-
-    res.json({ ok: true, member: updatedMember });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.get("/members/:id/activity", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const idCheck = uuidParamSchema.safeParse(req.params.id);
-    if (!idCheck.success) {
-      res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
-      return;
-    }
-
-    const member = await fetchSerializedMemberById(idCheck.data);
-    if (!member) {
-      res.status(404).json({ ok: false, message: "العضو غير موجود." });
-      return;
-    }
-
-    if (
-      !isSuperAdmin(authAdmin) &&
-      !canAccessGovernorate(authAdmin, member.governorate)
-    ) {
-      res.status(403).json({
-        ok: false,
-        message: "ليس لديك صلاحية لعرض نشاط هذا العضو.",
-      });
-      return;
-    }
-
-    const logsRes = await getPool().query<{
-      id: string;
-      actor_name: string;
-      actor_role: string;
-      action: string;
-      summary: string;
-      created_at: string;
-    }>(
-      `SELECT id, actor_name, actor_role, action, summary, created_at
-       FROM admin_audit_logs
-       WHERE entity_type = 'member' AND entity_id = $1
-       ORDER BY created_at DESC
-       LIMIT 30`,
-      [idCheck.data],
-    );
-
-    res.json({
-      ok: true,
-      logs: logsRes.rows.map((r) => ({
-        id: r.id,
-        actorName: r.actor_name,
-        actorRole: r.actor_role,
-        action: r.action,
-        summary: r.summary,
-        createdAt: r.created_at,
-      })),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.post("/members/bulk-status", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const parsed = bulkStatusSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "اختر أعضاء وحالة صالحة للتحديث الجماعي.",
-      });
-      return;
-    }
-
-    const hasGovScope =
-      !isSuperAdmin(authAdmin) && authAdmin.managedGovernorates.length > 0;
-    const result = !hasGovScope
-      ? await getPool().query<{
-          id: string;
-          full_name: string;
-          email: string;
-          status: string;
-          welcome_email_sent_at: string | null;
-        }>(
-          `UPDATE members
-           SET status = $1, updated_at = NOW()
-           WHERE id = ANY($2::uuid[])
-           RETURNING id, full_name, email, status, welcome_email_sent_at`,
-          [parsed.data.status, parsed.data.ids],
-        )
-      : await getPool().query<{
-          id: string;
-          full_name: string;
-          email: string;
-          status: string;
-          welcome_email_sent_at: string | null;
-        }>(
-          `UPDATE members
-           SET status = $1, updated_at = NOW()
-           WHERE id = ANY($2::uuid[]) AND governorate = ANY($3::text[])
-           RETURNING id, full_name, email, status, welcome_email_sent_at`,
-          [
-            parsed.data.status,
-            parsed.data.ids,
-            ["unspecified", ...authAdmin.managedGovernorates],
-          ],
-        );
-
-    const updatedCount = result.rowCount ?? 0;
-    if (parsed.data.status === "approved" && result.rows.length > 0) {
-      for (const row of result.rows) {
-        scheduleAutoWelcomeEmailIfEnabled(
-          {
-            id: row.id,
-            fullName: row.full_name,
-            email: row.email,
-            status: row.status,
-            welcomeEmailSentAt: row.welcome_email_sent_at,
-          },
-          authAdmin,
-        );
+      const idCheck = uuidParamSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
+        return;
       }
-    }
 
-    logAdminMutation({
-      actor: authAdmin,
-      action: "member.bulk_status",
-      entityType: "member",
-      summary: `حدّث حالة ${updatedCount} عضو بشكل جماعي إلى ${parsed.data.status}`,
-    });
+      const bodyCheck = updateStatusSchema.safeParse(req.body ?? {});
+      if (!bodyCheck.success) {
+        res.status(400).json({
+          ok: false,
+          message: bodyCheck.error.issues[0]?.message ?? "حالة العضو غير صالحة.",
+        });
+        return;
+      }
 
-    res.json({ ok: true, updatedCount });
-  } catch (error) {
-    next(error);
-  }
-});
+      const pool = getPool();
+      const existingRes = await pool.query<{
+        status: string;
+      }>("SELECT status FROM members WHERE id = $1 LIMIT 1", [idCheck.data]);
+      if (existingRes.rowCount === 0) {
+        res.status(404).json({ ok: false, message: "العضو غير موجود." });
+        return;
+      }
 
-adminRouter.post("/members/bulk-follow-up", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
+      const previousStatus = existingRes.rows[0].status;
 
-    const parsed = bulkFollowUpSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "اختر أعضاء وحالة متابعة صالحة.",
-      });
-      return;
-    }
+      const updated = await pool.query<{ id: string }>(
+        `UPDATE members
+         SET status = $1, updated_at = NOW()
+         WHERE id = $2
+         RETURNING id`,
+        [bodyCheck.data.status, idCheck.data],
+      );
 
-    const hasGovScope =
-      !isSuperAdmin(authAdmin) && authAdmin.managedGovernorates.length > 0;
-    const contactSql =
-      parsed.data.followUpStatus !== "pending"
-        ? ", last_contacted_at = NOW()"
-        : "";
-    const result = !hasGovScope
-      ? await getPool().query(
-          `UPDATE members
-           SET follow_up_status = $1${contactSql}, updated_at = NOW()
-           WHERE id = ANY($2::uuid[])`,
-          [parsed.data.followUpStatus, parsed.data.ids],
-        )
-      : await getPool().query(
-          `UPDATE members
-           SET follow_up_status = $1${contactSql}, updated_at = NOW()
-           WHERE id = ANY($2::uuid[]) AND governorate = ANY($3::text[])`,
-          [
-            parsed.data.followUpStatus,
-            parsed.data.ids,
-            ["unspecified", ...authAdmin.managedGovernorates],
-          ],
-        );
+      if (updated.rowCount === 0) {
+        res.status(404).json({ ok: false, message: "العضو غير موجود." });
+        return;
+      }
 
-    const updatedCount = result.rowCount ?? 0;
-    logAdminMutation({
-      actor: authAdmin,
-      action: "member.bulk_follow_up",
-      entityType: "member",
-      summary: `حدّث حالة المتابعة لـ ${updatedCount} عضو إلى ${parsed.data.followUpStatus}`,
-    });
-
-    res.json({ ok: true, updatedCount });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.post("/members/bulk-assign", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const parsed = bulkAssignSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "بيانات إسناد المشرف غير صالحة.",
-      });
-      return;
-    }
-
-    const hasGovScope =
-      !isSuperAdmin(authAdmin) && authAdmin.managedGovernorates.length > 0;
-    const result = !hasGovScope
-      ? await getPool().query(
-          `UPDATE members
-           SET assigned_to = $1, updated_at = NOW()
-           WHERE id = ANY($2::uuid[])`,
-          [parsed.data.assignedTo, parsed.data.ids],
-        )
-      : await getPool().query(
-          `UPDATE members
-           SET assigned_to = $1, updated_at = NOW()
-           WHERE id = ANY($2::uuid[]) AND governorate = ANY($3::text[])`,
-          [
-            parsed.data.assignedTo,
-            parsed.data.ids,
-            ["unspecified", ...authAdmin.managedGovernorates],
-          ],
-        );
-
-    const updatedCount = result.rowCount ?? 0;
-    logAdminMutation({
-      actor: authAdmin,
-      action: "member.bulk_assigned",
-      entityType: "member",
-      summary: `أسند متابعة ${updatedCount} عضو ${parsed.data.assignedTo ? "لمشرف" : "(إلغاء الإسناد)"}`,
-    });
-
-    res.json({ ok: true, updatedCount });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.post("/members/bulk-email", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const parsed = bulkEmailSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "اختر من 1 إلى 25 عضواً لإرسال البريد الجماعي.",
-      });
-      return;
-    }
-
-    const pool = getPool();
-    const settings = await getCommunitySettings();
-    const membersRes = await pool.query<{
-      id: string;
-      full_name: string;
-      email: string;
-      governorate: string;
-    }>(
-      "SELECT id, full_name, email, governorate FROM members WHERE id = ANY($1::uuid[])",
-      [parsed.data.ids],
-    );
-
-    let sentCount = 0;
-    let failedCount = 0;
-    let configErrorMessage: string | null = null;
-
-    for (const row of membersRes.rows) {
+      const member = (await fetchSerializedMemberById(updated.rows[0].id))!;
       if (
-        !isSuperAdmin(authAdmin) &&
-        !canAccessGovernorate(authAdmin, row.governorate)
+        bodyCheck.data.status === "approved" &&
+        previousStatus !== "approved"
       ) {
-        failedCount++;
-        continue;
+        scheduleAutoWelcomeEmailIfEnabled(member, authAdmin);
       }
 
+      logAdminMutation({
+        actor: authAdmin,
+        action: "member.status_updated",
+        entityType: "member",
+        entityId: member.id,
+        governorateCode: member.governorate,
+        summary: `غيّر حالة العضو ${member.fullName} إلى ${member.status}`,
+      });
+
+      res.json({
+        ok: true,
+        member,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.post(
+  "/members/:id/email",
+  requirePermission("members.outreach", "ليس لديك صلاحية إرسال إيميلات للأعضاء."),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+
+      const idCheck = uuidParamSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
+        return;
+      }
+
+      const parsed = sendMemberEmailSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: parsed.error.issues[0]?.message ?? "بيانات الإيميل غير صالحة.",
+        });
+        return;
+      }
+
+      const member = await fetchSerializedMemberById(idCheck.data);
+      if (!member) {
+        res.status(404).json({ ok: false, message: "العضو غير موجود." });
+        return;
+      }
+
+      const settings = await getCommunitySettings();
+      let result: { provider: "resend" | "smtp"; subject: string };
       try {
-        await sendMemberEmail({
-          to: row.email,
-          fullName: row.full_name,
+        result = await sendMemberEmail({
+          to: member.email,
+          fullName: member.fullName,
           preset: parsed.data.preset,
           communityPlatform: settings.communityPlatform,
           communityInviteUrl: settings.effectiveInviteUrl,
+          subject: parsed.data.subject,
+          body: parsed.data.body,
           replyTo: settings.effectiveNotificationEmail ?? undefined,
         });
-        sentCount++;
-        await pool.query(
-          `UPDATE members
-           SET last_contacted_at = NOW(),
-               welcome_email_sent_at = CASE WHEN $2 = 'welcome' THEN NOW() ELSE welcome_email_sent_at END,
-               follow_up_status = CASE WHEN follow_up_status = 'pending' THEN $3 ELSE follow_up_status END,
-               updated_at = NOW()
-           WHERE id = $1`,
-          [
-            row.id,
-            parsed.data.preset,
-            parsed.data.preset === "welcome" ? "invited" : "contacted",
-          ],
-        );
-      } catch (mailErr) {
-        failedCount++;
-        const msg =
-          mailErr instanceof Error ? mailErr.message : "فشل إرسال البريد.";
-        if (msg.includes("غير مُفعّل")) {
-          configErrorMessage = msg;
-          break;
+      } catch (mailError) {
+        res.status(400).json({
+          ok: false,
+          message:
+            mailError instanceof Error
+              ? mailError.message
+              : "تعذر إرسال الإيميل للعضو.",
+        });
+        return;
+      }
+
+      const nextFollowUp =
+        parsed.data.preset === "welcome" ? "invited" : "contacted";
+      await getPool().query(
+        `UPDATE members
+         SET last_contacted_at = NOW(),
+             welcome_email_sent_at = CASE WHEN $2 = 'welcome' THEN NOW() ELSE welcome_email_sent_at END,
+             follow_up_status = CASE WHEN follow_up_status = 'pending' THEN $3 ELSE follow_up_status END,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [member.id, parsed.data.preset, nextFollowUp],
+      );
+
+      const updatedMember = (await fetchSerializedMemberById(member.id))!;
+      logAdminMutation({
+        actor: authAdmin,
+        action: `member.email_${parsed.data.preset}`,
+        entityType: "member",
+        entityId: member.id,
+        summary: `أرسل إيميل (${result.subject}) إلى ${member.fullName}`,
+      });
+
+      res.json({
+        ok: true,
+        message: `تم إرسال الإيميل إلى ${member.email} عبر ${result.provider.toUpperCase()}.`,
+        member: updatedMember,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.post(
+  "/members/:id/contact",
+  requirePermission(
+    "members.outreach",
+    "ليس لديك صلاحية تسجيل التواصل مع الأعضاء.",
+  ),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+
+      const idCheck = uuidParamSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
+        return;
+      }
+
+      const parsed = recordMemberContactSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "بيانات تسجيل التواصل غير صالحة.",
+        });
+        return;
+      }
+
+      const member = await fetchSerializedMemberById(idCheck.data);
+      if (!member) {
+        res.status(404).json({ ok: false, message: "العضو غير موجود." });
+        return;
+      }
+
+      const targetFollowUp =
+        parsed.data.followUpStatus ??
+        (parsed.data.templateKey === "welcome" ||
+        parsed.data.templateKey === "invite_reminder"
+          ? "invited"
+          : "contacted");
+
+      await getPool().query(
+        `UPDATE members
+         SET last_contacted_at = NOW(),
+             follow_up_status = CASE
+               WHEN $2::text IS NOT NULL THEN $2::text
+               WHEN follow_up_status = 'pending' THEN $3::text
+               ELSE follow_up_status
+             END,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [
+          member.id,
+          parsed.data.followUpStatus ?? null,
+          targetFollowUp,
+        ],
+      );
+
+      const updatedMember = (await fetchSerializedMemberById(member.id))!;
+      logAdminMutation({
+        actor: authAdmin,
+        action: `member.contact_${parsed.data.channel}`,
+        entityType: "member",
+        entityId: member.id,
+        summary: `تواصل مع ${member.fullName} عبر ${parsed.data.channel === "whatsapp" ? "الواتساب" : parsed.data.channel}${parsed.data.templateKey ? ` (${parsed.data.templateKey})` : ""}`,
+      });
+
+      res.json({ ok: true, member: updatedMember });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.get(
+  "/members/:id/activity",
+  requirePermission("members.view", "ليس لديك صلاحية عرض سجل نشاط العضو."),
+  async (req, res, next) => {
+    try {
+      const idCheck = uuidParamSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
+        return;
+      }
+
+      const member = await fetchSerializedMemberById(idCheck.data);
+      if (!member) {
+        res.status(404).json({ ok: false, message: "العضو غير موجود." });
+        return;
+      }
+
+      const logsRes = await getPool().query<{
+        id: string;
+        actor_name: string;
+        actor_role: string;
+        action: string;
+        summary: string;
+        created_at: string;
+      }>(
+        `SELECT id, actor_name, actor_role, action, summary, created_at
+         FROM admin_audit_logs
+         WHERE entity_type = 'member' AND entity_id = $1
+         ORDER BY created_at DESC
+         LIMIT 30`,
+        [idCheck.data],
+      );
+
+      res.json({
+        ok: true,
+        logs: logsRes.rows.map((r) => ({
+          id: r.id,
+          actorName: r.actor_name,
+          actorRole: normalizeAdminRole(r.actor_role),
+          action: r.action,
+          summary: r.summary,
+          createdAt: r.created_at,
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.post(
+  "/members/bulk-status",
+  requirePermission("members.manage", "ليس لديك صلاحية التحديث الجماعي للأعضاء."),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+
+      const parsed = bulkStatusSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "اختر أعضاء وحالة صالحة للتحديث الجماعي.",
+        });
+        return;
+      }
+
+      const result = await getPool().query<{
+        id: string;
+        full_name: string;
+        email: string;
+        status: string;
+        welcome_email_sent_at: string | null;
+      }>(
+        `UPDATE members
+         SET status = $1, updated_at = NOW()
+         WHERE id = ANY($2::uuid[])
+         RETURNING id, full_name, email, status, welcome_email_sent_at`,
+        [parsed.data.status, parsed.data.ids],
+      );
+
+      const updatedCount = result.rowCount ?? 0;
+      if (parsed.data.status === "approved" && result.rows.length > 0) {
+        for (const row of result.rows) {
+          scheduleAutoWelcomeEmailIfEnabled(
+            {
+              id: row.id,
+              fullName: row.full_name,
+              email: row.email,
+              status: row.status,
+              welcomeEmailSentAt: row.welcome_email_sent_at,
+            },
+            authAdmin,
+          );
         }
       }
-    }
 
-    if (configErrorMessage && sentCount === 0) {
-      res.status(400).json({ ok: false, message: configErrorMessage });
-      return;
-    }
-
-    logAdminMutation({
-      actor: authAdmin,
-      action: "member.bulk_email",
-      entityType: "member",
-      summary: `أرسل إيميل (${parsed.data.preset}) جماعي إلى ${sentCount} عضو`,
-    });
-
-    res.json({
-      ok: true,
-      sentCount,
-      failedCount,
-      message:
-        failedCount > 0
-          ? `تم إرسال ${sentCount} إيميل وتعذر إرسال ${failedCount}.`
-          : `تم إرسال الإيميل بنجاح إلى ${sentCount} عضو.`,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.post("/members/bulk-delete", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const parsed = bulkIdsSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "اختر أعضاء صالحين للحذف الجماعي.",
+      logAdminMutation({
+        actor: authAdmin,
+        action: "member.bulk_status",
+        entityType: "member",
+        summary: `حدّث حالة ${updatedCount} عضو بشكل جماعي إلى ${parsed.data.status}`,
       });
-      return;
+
+      res.json({ ok: true, updatedCount });
+    } catch (error) {
+      next(error);
     }
+  },
+);
 
-    const hasGovScope =
-      !isSuperAdmin(authAdmin) && authAdmin.managedGovernorates.length > 0;
-    const result = !hasGovScope
-      ? await getPool().query(`DELETE FROM members WHERE id = ANY($1::uuid[])`, [
-          parsed.data.ids,
-        ])
-      : await getPool().query(
-          `DELETE FROM members
-           WHERE id = ANY($1::uuid[]) AND governorate = ANY($2::text[])`,
-          [
-            parsed.data.ids,
-            ["unspecified", ...authAdmin.managedGovernorates],
-          ],
-        );
+adminRouter.post(
+  "/members/bulk-follow-up",
+  requirePermission(
+    "members.manage",
+    "ليس لديك صلاحية تحديث حالة المتابعة جماعياً.",
+  ),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
 
-    const deletedCount = result.rowCount ?? 0;
-    logAdminMutation({
-      actor: authAdmin,
-      action: "member.bulk_deleted",
-      entityType: "member",
-      summary: `حذف ${deletedCount} عضو بشكل جماعي`,
-    });
+      const parsed = bulkFollowUpSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "اختر أعضاء وحالة متابعة صالحة.",
+        });
+        return;
+      }
 
-    res.json({ ok: true, deletedCount });
-  } catch (error) {
-    next(error);
-  }
-});
+      const contactSql =
+        parsed.data.followUpStatus !== "pending"
+          ? ", last_contacted_at = NOW()"
+          : "";
+      const result = await getPool().query(
+        `UPDATE members
+         SET follow_up_status = $1${contactSql}, updated_at = NOW()
+         WHERE id = ANY($2::uuid[])`,
+        [parsed.data.followUpStatus, parsed.data.ids],
+      );
 
-adminRouter.delete("/members/:id", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const idCheck = uuidParamSchema.safeParse(req.params.id);
-    if (!idCheck.success) {
-      res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
-      return;
-    }
-
-    const pool = getPool();
-    const existingRes = await pool.query<{
-      full_name: string;
-      governorate: string;
-    }>("SELECT full_name, governorate FROM members WHERE id = $1 LIMIT 1", [
-      idCheck.data,
-    ]);
-
-    if (existingRes.rowCount === 0) {
-      res.status(404).json({ ok: false, message: "العضو غير موجود." });
-      return;
-    }
-
-    const targetMember = existingRes.rows[0];
-    if (!canAccessGovernorate(authAdmin, targetMember.governorate)) {
-      res.status(403).json({
-        ok: false,
-        message: "ليس لديك صلاحية لحذف عضو خارج محافظاتك.",
+      const updatedCount = result.rowCount ?? 0;
+      logAdminMutation({
+        actor: authAdmin,
+        action: "member.bulk_follow_up",
+        entityType: "member",
+        summary: `حدّث حالة المتابعة لـ ${updatedCount} عضو إلى ${parsed.data.followUpStatus}`,
       });
-      return;
+
+      res.json({ ok: true, updatedCount });
+    } catch (error) {
+      next(error);
     }
+  },
+);
 
-    await pool.query("DELETE FROM members WHERE id = $1", [idCheck.data]);
+adminRouter.post(
+  "/members/bulk-assign",
+  requirePermission(
+    "members.manage",
+    "ليس لديك صلاحية إسناد المشرفين جماعياً.",
+  ),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
 
-    logAdminMutation({
-      actor: authAdmin,
-      action: "member.deleted",
-      entityType: "member",
-      entityId: idCheck.data,
-      governorateCode: targetMember.governorate,
-      summary: `حذف العضو ${targetMember.full_name}`,
-    });
+      const parsed = bulkAssignSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "بيانات إسناد المشرف غير صالحة.",
+        });
+        return;
+      }
 
-    res.json({ ok: true });
-  } catch (error) {
-    next(error);
-  }
-});
+      const result = await getPool().query(
+        `UPDATE members
+         SET assigned_to = $1, updated_at = NOW()
+         WHERE id = ANY($2::uuid[])`,
+        [parsed.data.assignedTo, parsed.data.ids],
+      );
+
+      const updatedCount = result.rowCount ?? 0;
+      logAdminMutation({
+        actor: authAdmin,
+        action: "member.bulk_assigned",
+        entityType: "member",
+        summary: `أسند متابعة ${updatedCount} عضو ${parsed.data.assignedTo ? "لمشرف" : "(إلغاء الإسناد)"}`,
+      });
+
+      res.json({ ok: true, updatedCount });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.post(
+  "/members/bulk-email",
+  requirePermission("members.outreach", "ليس لديك صلاحية إرسال البريد الجماعي."),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+
+      const parsed = bulkEmailSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "اختر من 1 إلى 25 عضواً لإرسال البريد الجماعي.",
+        });
+        return;
+      }
+
+      const pool = getPool();
+      const settings = await getCommunitySettings();
+      const membersRes = await pool.query<{
+        id: string;
+        full_name: string;
+        email: string;
+      }>(
+        "SELECT id, full_name, email FROM members WHERE id = ANY($1::uuid[])",
+        [parsed.data.ids],
+      );
+
+      let sentCount = 0;
+      let failedCount = 0;
+      let configErrorMessage: string | null = null;
+
+      for (const row of membersRes.rows) {
+        try {
+          await sendMemberEmail({
+            to: row.email,
+            fullName: row.full_name,
+            preset: parsed.data.preset,
+            communityPlatform: settings.communityPlatform,
+            communityInviteUrl: settings.effectiveInviteUrl,
+            replyTo: settings.effectiveNotificationEmail ?? undefined,
+          });
+          sentCount++;
+          await pool.query(
+            `UPDATE members
+             SET last_contacted_at = NOW(),
+                 welcome_email_sent_at = CASE WHEN $2 = 'welcome' THEN NOW() ELSE welcome_email_sent_at END,
+                 follow_up_status = CASE WHEN follow_up_status = 'pending' THEN $3 ELSE follow_up_status END,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [
+              row.id,
+              parsed.data.preset,
+              parsed.data.preset === "welcome" ? "invited" : "contacted",
+            ],
+          );
+        } catch (mailErr) {
+          failedCount++;
+          const msg =
+            mailErr instanceof Error ? mailErr.message : "فشل إرسال البريد.";
+          if (msg.includes("غير مُفعّل")) {
+            configErrorMessage = msg;
+            break;
+          }
+        }
+      }
+
+      if (configErrorMessage && sentCount === 0) {
+        res.status(400).json({ ok: false, message: configErrorMessage });
+        return;
+      }
+
+      logAdminMutation({
+        actor: authAdmin,
+        action: "member.bulk_email",
+        entityType: "member",
+        summary: `أرسل إيميل (${parsed.data.preset}) جماعي إلى ${sentCount} عضو`,
+      });
+
+      res.json({
+        ok: true,
+        sentCount,
+        failedCount,
+        message:
+          failedCount > 0
+            ? `تم إرسال ${sentCount} إيميل وتعذر إرسال ${failedCount}.`
+            : `تم إرسال الإيميل بنجاح إلى ${sentCount} عضو.`,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.post(
+  "/members/bulk-delete",
+  requirePermission("members.delete", "ليس لديك صلاحية حذف الأعضاء."),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+
+      const parsed = bulkIdsSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "اختر أعضاء صالحين للحذف الجماعي.",
+        });
+        return;
+      }
+
+      const result = await getPool().query(
+        `DELETE FROM members WHERE id = ANY($1::uuid[])`,
+        [parsed.data.ids],
+      );
+
+      const deletedCount = result.rowCount ?? 0;
+      logAdminMutation({
+        actor: authAdmin,
+        action: "member.bulk_deleted",
+        entityType: "member",
+        summary: `حذف ${deletedCount} عضو بشكل جماعي`,
+      });
+
+      res.json({ ok: true, deletedCount });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.delete(
+  "/members/:id",
+  requirePermission("members.delete", "ليس لديك صلاحية حذف الأعضاء."),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+
+      const idCheck = uuidParamSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ ok: false, message: "معرّف العضو غير صالح." });
+        return;
+      }
+
+      const pool = getPool();
+      const existingRes = await pool.query<{
+        full_name: string;
+        governorate: string;
+      }>("SELECT full_name, governorate FROM members WHERE id = $1 LIMIT 1", [
+        idCheck.data,
+      ]);
+
+      if (existingRes.rowCount === 0) {
+        res.status(404).json({ ok: false, message: "العضو غير موجود." });
+        return;
+      }
+
+      const targetMember = existingRes.rows[0];
+      await pool.query("DELETE FROM members WHERE id = $1", [idCheck.data]);
+
+      logAdminMutation({
+        actor: authAdmin,
+        action: "member.deleted",
+        entityType: "member",
+        entityId: idCheck.data,
+        governorateCode: targetMember.governorate,
+        summary: `حذف العضو ${targetMember.full_name}`,
+      });
+
+      res.json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 adminRouter.get("/settings", async (_req, res, next) => {
   try {
@@ -1661,35 +1431,46 @@ adminRouter.get("/settings", async (_req, res, next) => {
   }
 });
 
-adminRouter.put("/settings", requireSuperAdmin, async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res)!;
-    const parsed = updateSettingsSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: parsed.error.issues[0]?.message ?? "بيانات الإعدادات غير صالحة.",
+adminRouter.put(
+  "/settings",
+  requirePermission(
+    "settings.manage",
+    "ليس لديك صلاحية تعديل إعدادات الـ Community.",
+  ),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
+      const parsed = updateSettingsSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message:
+            parsed.error.issues[0]?.message ?? "بيانات الإعدادات غير صالحة.",
+        });
+        return;
+      }
+
+      const settings = await updateCommunitySettings(parsed.data);
+      logAdminMutation({
+        actor: authAdmin,
+        action: "settings.updated",
+        entityType: "settings",
+        summary: `حدّث الإعدادات العامة للمجتمع (التسجيل: ${settings.registrationOpen ? "مفتوح" : "مغلق"})`,
       });
-      return;
+
+      res.json({ ok: true, settings });
+    } catch (error) {
+      next(error);
     }
-
-    const settings = await updateCommunitySettings(parsed.data);
-    logAdminMutation({
-      actor: authAdmin,
-      action: "settings.updated",
-      entityType: "settings",
-      summary: `حدّث الإعدادات العامة للمجتمع (التسجيل: ${settings.registrationOpen ? "مفتوح" : "مغلق"})`,
-    });
-
-    res.json({ ok: true, settings });
-  } catch (error) {
-    next(error);
-  }
-});
+  },
+);
 
 adminRouter.post(
   "/settings/test-email",
-  requireSuperAdmin,
+  requirePermission(
+    "settings.manage",
+    "ليس لديك صلاحية إرسال الإيميل التجريبي.",
+  ),
   async (req, res) => {
     try {
       const parsed = testEmailSchema.safeParse(req.body ?? {});
@@ -1729,98 +1510,102 @@ adminRouter.post(
   },
 );
 
-adminRouter.get("/audit-logs", requireSuperAdmin, async (req, res, next) => {
-  try {
-    const parsed = auditLogQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "معاملات فلترة سجل النشاط غير صالحة.",
+adminRouter.get(
+  "/audit-logs",
+  requirePermission("audit.view", "ليس لديك صلاحية الاطلاع على سجل النشاط."),
+  async (req, res, next) => {
+    try {
+      const parsed = auditLogQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
+          ok: false,
+          message: "معاملات فلترة سجل النشاط غير صالحة.",
+        });
+        return;
+      }
+
+      const { entityType, governorate, search, page, limit } = parsed.data;
+      const conditions: string[] = [];
+      const params: unknown[] = [];
+
+      if (entityType !== "all") {
+        params.push(entityType);
+        conditions.push(`entity_type = $${params.length}`);
+      }
+
+      if (governorate !== "all") {
+        params.push(governorate);
+        conditions.push(`governorate_code = $${params.length}`);
+      }
+
+      if (search) {
+        params.push(`%${search}%`);
+        const idx = params.length;
+        conditions.push(
+          `(actor_name ILIKE $${idx} OR actor_email ILIKE $${idx} OR summary ILIKE $${idx})`,
+        );
+      }
+
+      const whereClause =
+        conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+      const offset = (page - 1) * limit;
+      const pool = getPool();
+
+      const [logsRes, countRes] = await Promise.all([
+        pool.query<{
+          id: string;
+          actor_id: string | null;
+          actor_name: string;
+          actor_email: string;
+          actor_role: string;
+          action: string;
+          entity_type: string;
+          entity_id: string;
+          governorate_code: string;
+          summary: string;
+          created_at: string;
+        }>(
+          `SELECT id, actor_id, actor_name, actor_email, actor_role, action, entity_type, entity_id, governorate_code, summary, created_at
+           FROM admin_audit_logs
+           ${whereClause}
+           ORDER BY created_at DESC
+           LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+          [...params, limit, offset],
+        ),
+        pool.query<{ total: string }>(
+          `SELECT COUNT(*)::text AS total FROM admin_audit_logs ${whereClause}`,
+          params,
+        ),
+      ]);
+
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      res.json({
+        ok: true,
+        logs: logsRes.rows.map((row) => ({
+          id: row.id,
+          actorId: row.actor_id,
+          actorName: row.actor_name,
+          actorEmail: row.actor_email,
+          actorRole: normalizeAdminRole(row.actor_role),
+          action: row.action,
+          entityType: row.entity_type,
+          entityId: row.entity_id,
+          governorateCode: row.governorate_code,
+          governorateName: row.governorate_code
+            ? getGovernorateNameAr(row.governorate_code)
+            : "",
+          summary: row.summary,
+          createdAt: row.created_at,
+        })),
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
+        },
       });
-      return;
+    } catch (error) {
+      next(error);
     }
-
-    const { entityType, governorate, search, page, limit } = parsed.data;
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-
-    if (entityType !== "all") {
-      params.push(entityType);
-      conditions.push(`entity_type = $${params.length}`);
-    }
-
-    if (governorate !== "all") {
-      params.push(governorate);
-      conditions.push(`governorate_code = $${params.length}`);
-    }
-
-    if (search) {
-      params.push(`%${search}%`);
-      const idx = params.length;
-      conditions.push(
-        `(actor_name ILIKE $${idx} OR actor_email ILIKE $${idx} OR summary ILIKE $${idx})`,
-      );
-    }
-
-    const whereClause =
-      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    const offset = (page - 1) * limit;
-    const pool = getPool();
-
-    const [logsRes, countRes] = await Promise.all([
-      pool.query<{
-        id: string;
-        actor_id: string | null;
-        actor_name: string;
-        actor_email: string;
-        actor_role: string;
-        action: string;
-        entity_type: string;
-        entity_id: string;
-        governorate_code: string;
-        summary: string;
-        created_at: string;
-      }>(
-        `SELECT id, actor_id, actor_name, actor_email, actor_role, action, entity_type, entity_id, governorate_code, summary, created_at
-         FROM admin_audit_logs
-         ${whereClause}
-         ORDER BY created_at DESC
-         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-        [...params, limit, offset],
-      ),
-      pool.query<{ total: string }>(
-        `SELECT COUNT(*)::text AS total FROM admin_audit_logs ${whereClause}`,
-        params,
-      ),
-    ]);
-
-    const total = Number(countRes.rows[0]?.total ?? 0);
-    res.json({
-      ok: true,
-      logs: logsRes.rows.map((row) => ({
-        id: row.id,
-        actorId: row.actor_id,
-        actorName: row.actor_name,
-        actorEmail: row.actor_email,
-        actorRole: row.actor_role,
-        action: row.action,
-        entityType: row.entity_type,
-        entityId: row.entity_id,
-        governorateCode: row.governorate_code,
-        governorateName: row.governorate_code
-          ? getGovernorateNameAr(row.governorate_code)
-          : "",
-        summary: row.summary,
-        createdAt: row.created_at,
-      })),
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+  },
+);

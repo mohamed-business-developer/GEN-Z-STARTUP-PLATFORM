@@ -10,11 +10,15 @@ CREATE TABLE IF NOT EXISTS admins (
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'super_admin',
+  permissions TEXT[] NOT NULL DEFAULT ARRAY['members.view', 'members.manage', 'members.outreach', 'members.export', 'tasks.view']::text[],
   managed_governorates TEXT[] NOT NULL DEFAULT '{}'::text[],
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   last_login_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE admins
+  ADD COLUMN IF NOT EXISTS permissions TEXT[] NOT NULL DEFAULT ARRAY['members.view', 'members.manage', 'members.outreach', 'members.export', 'tasks.view']::text[];
 
 ALTER TABLE admins
   ADD COLUMN IF NOT EXISTS managed_governorates TEXT[] NOT NULL DEFAULT '{}'::text[];
@@ -25,15 +29,23 @@ ALTER TABLE admins
 ALTER TABLE admins
   ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
 
-UPDATE admins
-SET role = 'super_admin'
-WHERE role IS NULL OR role = 'admin' OR role NOT IN ('super_admin', 'group_admin');
-
 ALTER TABLE admins
   DROP CONSTRAINT IF EXISTS admins_role_check;
 
+UPDATE admins
+SET role = 'community_admin'
+WHERE role = 'group_admin';
+
+UPDATE admins
+SET role = 'super_admin'
+WHERE role IS NULL OR role = 'admin' OR role NOT IN ('super_admin', 'community_admin');
+
+UPDATE admins
+SET managed_governorates = '{}'::text[]
+WHERE role = 'community_admin' AND cardinality(managed_governorates) > 0;
+
 ALTER TABLE admins
-  ADD CONSTRAINT admins_role_check CHECK (role IN ('super_admin', 'group_admin'));
+  ADD CONSTRAINT admins_role_check CHECK (role IN ('super_admin', 'community_admin'));
 
 CREATE TABLE IF NOT EXISTS members (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

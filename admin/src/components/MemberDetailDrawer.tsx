@@ -85,6 +85,9 @@ export function MemberDetailDrawer({
   initialTab = "overview",
   moderators,
   settings,
+  canManage = true,
+  canOutreach = true,
+  canDelete = true,
   onClose,
   onUpdated,
   onDelete,
@@ -93,13 +96,16 @@ export function MemberDetailDrawer({
   initialTab?: "overview" | "outreach" | "activity";
   moderators: ModeratorOption[];
   settings: CommunitySettings | null;
+  canManage?: boolean;
+  canOutreach?: boolean;
+  canDelete?: boolean;
   onClose: () => void;
   onUpdated: (member: CommunityMember) => void;
   onDelete: (memberId: string) => Promise<void>;
 }) {
   const [activeTab, setActiveTab] = useState<
     "overview" | "outreach" | "activity"
-  >(initialTab);
+  >(initialTab === "outreach" && !canOutreach ? "overview" : initialTab);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
 
   const [fullName, setFullName] = useState(member.fullName);
@@ -409,7 +415,7 @@ export function MemberDetailDrawer({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {activeTab === "overview" && (
+            {activeTab === "overview" && canManage && (
               <button
                 type="button"
                 onClick={() => setIsEditingProfile((prev) => !prev)}
@@ -435,7 +441,11 @@ export function MemberDetailDrawer({
         </div>
 
         {/* Action Sub-Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 border-b border-white/10 bg-[#020D2B]/70 px-5 py-2.5">
+        <div
+          className={`grid gap-1.5 border-b border-white/10 bg-[#020D2B]/70 px-5 py-2.5 ${
+            canOutreach ? "grid-cols-3" : "grid-cols-2"
+          }`}
+        >
           <button
             type="button"
             onClick={() => setActiveTab("overview")}
@@ -447,18 +457,20 @@ export function MemberDetailDrawer({
           >
             البيانات والمتابعة
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("outreach")}
-            className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-              activeTab === "outreach"
-                ? "bg-[#FDC903] text-[#000B27]"
-                : "text-slate-300 hover:bg-white/[0.06]"
-            }`}
-          >
-            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>واتساب وإيميل</span>
-          </button>
+          {canOutreach && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("outreach")}
+              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                activeTab === "outreach"
+                  ? "bg-[#FDC903] text-[#000B27]"
+                  : "text-slate-300 hover:bg-white/[0.06]"
+              }`}
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>واتساب وإيميل</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setActiveTab("activity")}
@@ -651,12 +663,13 @@ export function MemberDetailDrawer({
                       <button
                         key={opt.value}
                         type="button"
-                        onClick={() => setStatus(opt.value)}
-                        className={`cursor-pointer rounded-xl border py-2.5 text-xs font-semibold transition-colors ${
+                        disabled={!canManage}
+                        onClick={() => canManage && setStatus(opt.value)}
+                        className={`rounded-xl border py-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-65 ${
                           active
                             ? "border-[#FDC903] bg-[#FDC903]/15 text-[#FFD93D]"
                             : "border-white/10 bg-[#020D2B] text-slate-300 hover:border-white/25"
-                        }`}
+                        } ${canManage ? "cursor-pointer" : ""}`}
                       >
                         {opt.label}
                       </button>
@@ -677,10 +690,11 @@ export function MemberDetailDrawer({
                   <select
                     id="drawer-follow-up"
                     value={followUpStatus}
+                    disabled={!canManage}
                     onChange={(e) =>
                       setFollowUpStatus(e.target.value as FollowUpStatus)
                     }
-                    className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none"
+                    className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {FOLLOW_UP_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -703,8 +717,9 @@ export function MemberDetailDrawer({
                   <select
                     id="drawer-assigned"
                     value={assignedTo}
+                    disabled={!canManage}
                     onChange={(e) => setAssignedTo(e.target.value)}
-                    className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none"
+                    className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <option value="">غير مسند</option>
                     {moderators.map((mod) => (
@@ -712,7 +727,7 @@ export function MemberDetailDrawer({
                         {mod.name} (
                         {mod.role === "super_admin"
                           ? "Super Admin"
-                          : "مشرف مجتمع"}
+                          : "Community Admin"}
                         )
                       </option>
                     ))}
@@ -733,12 +748,13 @@ export function MemberDetailDrawer({
                       <button
                         key={tag}
                         type="button"
-                        onClick={() => toggleTag(tag)}
-                        className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        disabled={!canManage}
+                        onClick={() => canManage && toggleTag(tag)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-65 ${
                           selected
                             ? "border-[#FDC903] bg-[#FDC903]/18 text-[#FFD93D]"
                             : "border-white/12 bg-[#04143D] text-slate-300 hover:border-white/25"
-                        }`}
+                        } ${canManage ? "cursor-pointer" : ""}`}
                       >
                         #{tag}
                       </button>
@@ -750,39 +766,42 @@ export function MemberDetailDrawer({
                       <button
                         key={customTag}
                         type="button"
-                        onClick={() => toggleTag(customTag)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-400/15 px-2.5 py-1 text-[11px] font-medium text-sky-200"
+                        disabled={!canManage}
+                        onClick={() => canManage && toggleTag(customTag)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-400/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 disabled:cursor-not-allowed disabled:opacity-65"
                       >
                         <span>#{customTag}</span>
-                        <X className="h-2.5 w-2.5" />
+                        {canManage && <X className="h-2.5 w-2.5" />}
                       </button>
                     ))}
                 </div>
 
-                <div className="flex gap-2 pt-1">
-                  <input
-                    type="text"
-                    maxLength={32}
-                    placeholder="إضافة تاج مخصص..."
-                    value={customTagInput}
-                    onChange={(e) => setCustomTagInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddCustomTag();
-                      }
-                    }}
-                    className="flex-1 rounded-xl border border-white/12 bg-[#04143D] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCustomTag}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-[#04143D] px-3 py-1.5 text-xs text-slate-200 hover:border-[#FDC903]/45 hover:text-[#FDC903]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>إضافة</span>
-                  </button>
-                </div>
+                {canManage && (
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      maxLength={32}
+                      placeholder="إضافة تاج مخصص..."
+                      value={customTagInput}
+                      onChange={(e) => setCustomTagInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddCustomTag();
+                        }
+                      }}
+                      className="flex-1 rounded-xl border border-white/12 bg-[#04143D] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomTag}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-[#04143D] px-3 py-1.5 text-xs text-slate-200 hover:border-[#FDC903]/45 hover:text-[#FDC903]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>إضافة</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Admin Notes */}
@@ -797,10 +816,11 @@ export function MemberDetailDrawer({
                   id="adminNotes"
                   rows={3}
                   maxLength={1000}
+                  disabled={!canManage}
                   placeholder="اكتب تقييم المشروع، سبب القبول/الرفض، أو ملاحظات المتابعة..."
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
-                  className="w-full resize-none rounded-xl border border-white/12 bg-[#020D2B] px-3.5 py-2.5 text-sm leading-6 text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none"
+                  className="w-full resize-none rounded-xl border border-white/12 bg-[#020D2B] px-3.5 py-2.5 text-sm leading-6 text-white placeholder:text-slate-500 focus:border-[#FDC903] focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
                 />
               </div>
 
@@ -1077,36 +1097,42 @@ export function MemberDetailDrawer({
 
         {/* Footer */}
         <div className="flex items-center justify-between gap-3 border-t border-white/10 px-5 py-4">
-          {confirmDelete ? (
-            <div className="flex items-center gap-2">
+          {canDelete ? (
+            confirmDelete ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => void onDelete(member.id)}
+                  className="cursor-pointer rounded-xl bg-rose-500 px-3 py-2 text-xs font-bold text-white hover:bg-rose-400"
+                >
+                  تأكيد الحذف
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="cursor-pointer rounded-xl border border-white/15 px-3 py-2 text-xs text-slate-300"
+                >
+                  إلغاء
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                disabled={isSaving}
-                onClick={() => void onDelete(member.id)}
-                className="cursor-pointer rounded-xl bg-rose-500 px-3 py-2 text-xs font-bold text-white hover:bg-rose-400"
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/25 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/10"
               >
-                تأكيد الحذف
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>حذف العضو</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(false)}
-                className="cursor-pointer rounded-xl border border-white/15 px-3 py-2 text-xs text-slate-300"
-              >
-                إلغاء
-              </button>
-            </div>
+            )
           ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/25 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/10"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>حذف العضو</span>
-            </button>
+            <span className="text-[11px] text-slate-400">
+              {canManage ? "" : "وضع العرض فقط"}
+            </span>
           )}
 
-          {activeTab === "overview" ? (
+          {activeTab === "overview" && canManage ? (
             <button
               type="button"
               disabled={isSaving}

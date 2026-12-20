@@ -88,6 +88,9 @@ const MemberQuickActions = memo(function MemberQuickActions({
   settings,
   isBusy,
   isConfirmDelete,
+  canManage,
+  canOutreach,
+  canDelete,
   onQuickPatch,
   onSelectMember,
   onRecordContact,
@@ -99,6 +102,9 @@ const MemberQuickActions = memo(function MemberQuickActions({
   settings: CommunitySettings | null;
   isBusy: boolean;
   isConfirmDelete: boolean;
+  canManage: boolean;
+  canOutreach: boolean;
+  canDelete: boolean;
   onQuickPatch: (
     memberId: string,
     patch: Partial<{
@@ -128,7 +134,7 @@ const MemberQuickActions = memo(function MemberQuickActions({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {member.status === "new" && (
+      {canManage && member.status === "new" && (
         <>
           <button
             type="button"
@@ -153,7 +159,7 @@ const MemberQuickActions = memo(function MemberQuickActions({
         </>
       )}
 
-      {waUrl && (
+      {canOutreach && waUrl && (
         <div className="inline-flex items-stretch overflow-hidden rounded-lg border border-[#FDC903]/30 bg-[#FDC903]/10">
           <a
             href={waUrl}
@@ -185,17 +191,19 @@ const MemberQuickActions = memo(function MemberQuickActions({
         </div>
       )}
 
-      <button
-        type="button"
-        onMouseEnter={preloadMemberDetailDrawer}
-        onFocus={preloadMemberDetailDrawer}
-        onClick={() => onSelectMember(member, "outreach")}
-        title="إرسال إيميل مباشر للعضو"
-        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-400/12 px-2 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:bg-sky-400/20"
-      >
-        <Mail className="h-3 w-3" aria-hidden="true" />
-        <span>إيميل</span>
-      </button>
+      {canOutreach && (
+        <button
+          type="button"
+          onMouseEnter={preloadMemberDetailDrawer}
+          onFocus={preloadMemberDetailDrawer}
+          onClick={() => onSelectMember(member, "outreach")}
+          title="إرسال إيميل مباشر للعضو"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-400/12 px-2 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:bg-sky-400/20"
+        >
+          <Mail className="h-3 w-3" aria-hidden="true" />
+          <span>إيميل</span>
+        </button>
+      )}
 
       <button
         type="button"
@@ -207,36 +215,37 @@ const MemberQuickActions = memo(function MemberQuickActions({
         تفاصيل
       </button>
 
-      {isConfirmDelete ? (
-        <div className="inline-flex items-center gap-1">
+      {canDelete &&
+        (isConfirmDelete ? (
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => onConfirmDelete(member.id)}
+              className="cursor-pointer rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-bold text-white"
+            >
+              تأكيد الحذف
+            </button>
+            <button
+              type="button"
+              onClick={onCancelDelete}
+              className="cursor-pointer rounded-lg border border-white/15 px-2 py-1 text-[10px] text-slate-300"
+            >
+              إلغاء
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
             disabled={isBusy}
-            onClick={() => onConfirmDelete(member.id)}
-            className="cursor-pointer rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-bold text-white"
+            onClick={() => onRequestDelete(member.id)}
+            aria-label={`حذف ${member.fullName}`}
+            title="حذف العضو"
+            className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-rose-500/25 bg-[#020D2B] p-1.5 text-rose-300 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
           >
-            تأكيد الحذف
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            onClick={onCancelDelete}
-            className="cursor-pointer rounded-lg border border-white/15 px-2 py-1 text-[10px] text-slate-300"
-          >
-            إلغاء
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => onRequestDelete(member.id)}
-          aria-label={`حذف ${member.fullName}`}
-          title="حذف العضو"
-          className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-rose-500/25 bg-[#020D2B] p-1.5 text-rose-300 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
-        >
-          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      )}
+        ))}
     </div>
   );
 });
@@ -247,6 +256,10 @@ const MemberDesktopRow = memo(function MemberDesktopRow({
   isBusy,
   isChecked,
   isConfirmDelete,
+  canBulkSelect,
+  canManage,
+  canOutreach,
+  canDelete,
   onToggleRow,
   onSelectMember,
   onTagChange,
@@ -261,6 +274,10 @@ const MemberDesktopRow = memo(function MemberDesktopRow({
   isBusy: boolean;
   isChecked: boolean;
   isConfirmDelete: boolean;
+  canBulkSelect: boolean;
+  canManage: boolean;
+  canOutreach: boolean;
+  canDelete: boolean;
   onToggleRow: (memberId: string) => void;
   onSelectMember: (
     member: CommunityMember,
@@ -297,15 +314,17 @@ const MemberDesktopRow = memo(function MemberDesktopRow({
         isChecked ? "bg-[#FDC903]/[0.05]" : ""
       }`}
     >
-      <td className="px-3 py-4 align-top">
-        <input
-          type="checkbox"
-          aria-label={`تحديد ${member.fullName}`}
-          checked={isChecked}
-          onChange={() => onToggleRow(member.id)}
-          className="mt-1 h-4 w-4 accent-[#FDC903]"
-        />
-      </td>
+      {canBulkSelect && (
+        <td className="px-3 py-4 align-top">
+          <input
+            type="checkbox"
+            aria-label={`تحديد ${member.fullName}`}
+            checked={isChecked}
+            onChange={() => onToggleRow(member.id)}
+            className="mt-1 h-4 w-4 accent-[#FDC903]"
+          />
+        </td>
+      )}
 
       <td className="max-w-xs px-3 py-4 align-top">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -385,13 +404,13 @@ const MemberDesktopRow = memo(function MemberDesktopRow({
         <select
           aria-label={`حالة ${member.fullName}`}
           value={member.status}
-          disabled={isBusy}
+          disabled={isBusy || !canManage}
           onChange={(event) =>
             onQuickPatch(member.id, {
               status: event.target.value as MemberStatus,
             })
           }
-          className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none ${statusInfo.badgeClass}`}
+          className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none disabled:cursor-not-allowed disabled:opacity-75 ${statusInfo.badgeClass}`}
         >
           <option value="new" className="bg-[#04143D] text-white">
             جديد
@@ -409,13 +428,13 @@ const MemberDesktopRow = memo(function MemberDesktopRow({
         <select
           aria-label={`حالة المتابعة لـ ${member.fullName}`}
           value={member.followUpStatus ?? "pending"}
-          disabled={isBusy}
+          disabled={isBusy || !canManage}
           onChange={(event) =>
             onQuickPatch(member.id, {
               followUpStatus: event.target.value as FollowUpStatus,
             })
           }
-          className={`rounded-lg border px-2 py-1 text-[11px] font-medium focus:outline-none ${followUpInfo.badgeClass}`}
+          className={`rounded-lg border px-2 py-1 text-[11px] font-medium focus:outline-none disabled:cursor-not-allowed disabled:opacity-75 ${followUpInfo.badgeClass}`}
         >
           {FOLLOW_UP_OPTIONS.map((opt) => (
             <option
@@ -440,6 +459,9 @@ const MemberDesktopRow = memo(function MemberDesktopRow({
           settings={settings}
           isBusy={isBusy}
           isConfirmDelete={isConfirmDelete}
+          canManage={canManage}
+          canOutreach={canOutreach}
+          canDelete={canDelete}
           onQuickPatch={onQuickPatch}
           onSelectMember={onSelectMember}
           onRecordContact={onRecordContact}
@@ -458,6 +480,10 @@ const MemberMobileCard = memo(function MemberMobileCard({
   isBusy,
   isChecked,
   isConfirmDelete,
+  canBulkSelect,
+  canManage,
+  canOutreach,
+  canDelete,
   onToggleRow,
   onSelectMember,
   onQuickPatch,
@@ -471,6 +497,10 @@ const MemberMobileCard = memo(function MemberMobileCard({
   isBusy: boolean;
   isChecked: boolean;
   isConfirmDelete: boolean;
+  canBulkSelect: boolean;
+  canManage: boolean;
+  canOutreach: boolean;
+  canDelete: boolean;
   onToggleRow: (memberId: string) => void;
   onSelectMember: (
     member: CommunityMember,
@@ -500,13 +530,15 @@ const MemberMobileCard = memo(function MemberMobileCard({
     <article className="list-defer space-y-3 p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-2.5">
-          <input
-            type="checkbox"
-            aria-label={`تحديد ${member.fullName}`}
-            checked={isChecked}
-            onChange={() => onToggleRow(member.id)}
-            className="mt-1 h-4 w-4 accent-[#FDC903]"
-          />
+          {canBulkSelect && (
+            <input
+              type="checkbox"
+              aria-label={`تحديد ${member.fullName}`}
+              checked={isChecked}
+              onChange={() => onToggleRow(member.id)}
+              className="mt-1 h-4 w-4 accent-[#FDC903]"
+            />
+          )}
           <div>
             <button
               type="button"
@@ -526,13 +558,13 @@ const MemberMobileCard = memo(function MemberMobileCard({
         <select
           aria-label={`حالة ${member.fullName}`}
           value={member.status}
-          disabled={isBusy}
+          disabled={isBusy || !canManage}
           onChange={(event) =>
             onQuickPatch(member.id, {
               status: event.target.value as MemberStatus,
             })
           }
-          className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none ${statusInfo.badgeClass}`}
+          className={`rounded-lg border px-2.5 py-1 text-xs font-medium focus:outline-none disabled:cursor-not-allowed disabled:opacity-75 ${statusInfo.badgeClass}`}
         >
           <option value="new" className="bg-[#04143D] text-white">
             جديد
@@ -563,13 +595,13 @@ const MemberMobileCard = memo(function MemberMobileCard({
         <select
           aria-label={`حالة المتابعة لـ ${member.fullName}`}
           value={member.followUpStatus ?? "pending"}
-          disabled={isBusy}
+          disabled={isBusy || !canManage}
           onChange={(event) =>
             onQuickPatch(member.id, {
               followUpStatus: event.target.value as FollowUpStatus,
             })
           }
-          className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium focus:outline-none ${followUpInfo.badgeClass}`}
+          className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium focus:outline-none disabled:cursor-not-allowed disabled:opacity-75 ${followUpInfo.badgeClass}`}
         >
           {FOLLOW_UP_OPTIONS.map((opt) => (
             <option
@@ -588,6 +620,9 @@ const MemberMobileCard = memo(function MemberMobileCard({
         settings={settings}
         isBusy={isBusy}
         isConfirmDelete={isConfirmDelete}
+        canManage={canManage}
+        canOutreach={canOutreach}
+        canDelete={canDelete}
         onQuickPatch={onQuickPatch}
         onSelectMember={onSelectMember}
         onRecordContact={onRecordContact}
@@ -604,6 +639,10 @@ export function MembersSection({
   pagination,
   isLoading,
   hasData,
+  canManageMembers = true,
+  canOutreachMembers = true,
+  canExportMembers = true,
+  canDeleteMembers = true,
   searchInput,
   stageFilter,
   statusFilter,
@@ -646,6 +685,10 @@ export function MembersSection({
   pagination: MembersResponse["pagination"] | undefined;
   isLoading: boolean;
   hasData: boolean;
+  canManageMembers?: boolean;
+  canOutreachMembers?: boolean;
+  canExportMembers?: boolean;
+  canDeleteMembers?: boolean;
   searchInput: string;
   stageFilter: "all" | ProjectStage;
   statusFilter: "all" | MemberStatus;
@@ -703,6 +746,11 @@ export function MembersSection({
   const [confirmRowDeleteId, setConfirmRowDeleteId] = useState<string | null>(
     null,
   );
+  const canBulkAny =
+    canManageMembers ||
+    canOutreachMembers ||
+    canExportMembers ||
+    canDeleteMembers;
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const handleAskDelete = useCallback(
@@ -748,16 +796,18 @@ export function MembersSection({
               />
             </div>
 
-            <button
-              type="button"
-              onMouseEnter={preloadAddMemberModal}
-              onFocus={preloadAddMemberModal}
-              onClick={onOpenAddMember}
-              className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FDC903] px-4 py-2.5 text-xs font-bold text-[#000B27] shadow-[0_0_20px_rgba(253,201,3,0.2)] transition-colors hover:bg-[#FFD93D] sm:text-sm"
-            >
-              <UserPlus className="h-4 w-4" aria-hidden="true" />
-              <span>إضافة عضو</span>
-            </button>
+            {canManageMembers && (
+              <button
+                type="button"
+                onMouseEnter={preloadAddMemberModal}
+                onFocus={preloadAddMemberModal}
+                onClick={onOpenAddMember}
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#FDC903] px-4 py-2.5 text-xs font-bold text-[#000B27] shadow-[0_0_20px_rgba(253,201,3,0.2)] transition-colors hover:bg-[#FFD93D] sm:text-sm"
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                <span>إضافة عضو</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center">
@@ -865,7 +915,7 @@ export function MembersSection({
       </section>
 
       {/* Bulk Actions Bar */}
-      {selectedIds.length > 0 && (
+      {canBulkAny && selectedIds.length > 0 && (
         <section className="space-y-2.5 rounded-2xl border border-[#FDC903]/35 bg-[#FDC903]/10 px-4 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <span className="text-xs font-bold text-[#FFD93D] sm:text-sm">
@@ -873,69 +923,76 @@ export function MembersSection({
             </span>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={isBulkWorking}
-                onClick={() => onBulkStatus("approved")}
-                className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
-              >
-                قبول المحدد
-              </button>
-              <button
-                type="button"
-                disabled={isBulkWorking}
-                onClick={() => onBulkStatus("rejected")}
-                className="cursor-pointer rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-60"
-              >
-                رفض المحدد
-              </button>
-              <button
-                type="button"
-                disabled={isBulkWorking}
-                onClick={() => onBulkStatus("new")}
-                className="cursor-pointer rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-60"
-              >
-                إعادة للمراجعة
-              </button>
-
-              <button
-                type="button"
-                disabled={isBulkWorking}
-                onClick={onExportSelected}
-                className="cursor-pointer rounded-xl border border-white/20 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-[#FDC903]/45 hover:text-[#FDC903] disabled:opacity-60"
-              >
-                تصدير المحدد CSV
-              </button>
-
-              {confirmBulkDelete ? (
+              {canManageMembers && (
                 <>
                   <button
                     type="button"
                     disabled={isBulkWorking}
-                    onClick={onBulkDelete}
-                    className="cursor-pointer rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
+                    onClick={() => onBulkStatus("approved")}
+                    className="cursor-pointer rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
                   >
-                    تأكيد حذف ({selectedIds.length})
+                    قبول المحدد
                   </button>
                   <button
                     type="button"
-                    onClick={() => onConfirmBulkDeleteChange(false)}
-                    className="cursor-pointer rounded-xl border border-white/15 px-3 py-1.5 text-xs text-slate-200"
+                    disabled={isBulkWorking}
+                    onClick={() => onBulkStatus("rejected")}
+                    className="cursor-pointer rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-60"
                   >
-                    إلغاء
+                    رفض المحدد
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBulkWorking}
+                    onClick={() => onBulkStatus("new")}
+                    className="cursor-pointer rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-60"
+                  >
+                    إعادة للمراجعة
                   </button>
                 </>
-              ) : (
+              )}
+
+              {canExportMembers && (
                 <button
                   type="button"
                   disabled={isBulkWorking}
-                  onClick={() => onConfirmBulkDeleteChange(true)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-rose-300 hover:border-rose-400/45"
+                  onClick={onExportSelected}
+                  className="cursor-pointer rounded-xl border border-white/20 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-[#FDC903]/45 hover:text-[#FDC903] disabled:opacity-60"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>حذف المحدد</span>
+                  تصدير المحدد CSV
                 </button>
               )}
+
+              {canDeleteMembers &&
+                (confirmBulkDelete ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isBulkWorking}
+                      onClick={onBulkDelete}
+                      className="cursor-pointer rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500"
+                    >
+                      تأكيد حذف ({selectedIds.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onConfirmBulkDeleteChange(false)}
+                      className="cursor-pointer rounded-xl border border-white/15 px-3 py-1.5 text-xs text-slate-200"
+                    >
+                      إلغاء
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isBulkWorking}
+                    onClick={() => onConfirmBulkDeleteChange(true)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-rose-300 hover:border-rose-400/45"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>حذف المحدد</span>
+                  </button>
+                ))}
 
               <button
                 type="button"
@@ -947,79 +1004,89 @@ export function MembersSection({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-[#FDC903]/20 pt-2.5">
-            <select
-              aria-label="تحديث حالة المتابعة للمحدد"
-              defaultValue=""
-              disabled={isBulkWorking}
-              onChange={(e) => {
-                const v = e.target.value as FollowUpStatus | "";
-                if (v) {
-                  onBulkFollowUp(v);
-                  e.target.value = "";
-                }
-              }}
-              className="rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none"
-            >
-              <option value="" disabled>
-                تعيين حالة المتابعة لـ {selectedIds.length} عضو...
-              </option>
-              {FOLLOW_UP_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+          {(canManageMembers || canOutreachMembers) && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#FDC903]/20 pt-2.5">
+              {canManageMembers && (
+                <>
+                  <select
+                    aria-label="تحديث حالة المتابعة للمحدد"
+                    defaultValue=""
+                    disabled={isBulkWorking}
+                    onChange={(e) => {
+                      const v = e.target.value as FollowUpStatus | "";
+                      if (v) {
+                        onBulkFollowUp(v);
+                        e.target.value = "";
+                      }
+                    }}
+                    className="rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none"
+                  >
+                    <option value="" disabled>
+                      تعيين حالة المتابعة لـ {selectedIds.length} عضو...
+                    </option>
+                    {FOLLOW_UP_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
 
-            {moderators.length > 0 && (
-              <select
-                aria-label="إسناد المحدد لمشرف"
-                defaultValue=""
-                disabled={isBulkWorking}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === "__unassign__") {
-                    onBulkAssign(null);
-                    e.target.value = "";
-                  } else if (v) {
-                    onBulkAssign(v);
-                    e.target.value = "";
-                  }
-                }}
-                className="rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none"
-              >
-                <option value="" disabled>
-                  إسناد المتابعة لمشرف...
-                </option>
-                <option value="__unassign__">إلغاء الإسناد</option>
-                {moderators.map((mod) => (
-                  <option key={mod.id} value={mod.id}>
-                    إسناد إلى: {mod.name}
-                  </option>
-                ))}
-              </select>
-            )}
+                  {moderators.length > 0 && (
+                    <select
+                      aria-label="إسناد المحدد لمشرف"
+                      defaultValue=""
+                      disabled={isBulkWorking}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === "__unassign__") {
+                          onBulkAssign(null);
+                          e.target.value = "";
+                        } else if (v) {
+                          onBulkAssign(v);
+                          e.target.value = "";
+                        }
+                      }}
+                      className="rounded-xl border border-white/15 bg-[#020D2B] px-3 py-1.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none"
+                    >
+                      <option value="" disabled>
+                        إسناد المتابعة لمشرف...
+                      </option>
+                      <option value="__unassign__">إلغاء الإسناد</option>
+                      {moderators.map((mod) => (
+                        <option key={mod.id} value={mod.id}>
+                          إسناد إلى: {mod.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
+              )}
 
-            <button
-              type="button"
-              disabled={isBulkWorking}
-              onClick={() => onBulkEmail("welcome")}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#FDC903]/45 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-[#FFD93D] hover:bg-[#FDC903]/15 disabled:opacity-60"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>إرسال إيميل ترحيب للمحدد</span>
-            </button>
+              {canOutreachMembers && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isBulkWorking}
+                    onClick={() => onBulkEmail("welcome")}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#FDC903]/45 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-[#FFD93D] hover:bg-[#FDC903]/15 disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>إرسال إيميل ترحيب للمحدد</span>
+                  </button>
 
-            <button
-              type="button"
-              disabled={isBulkWorking}
-              onClick={() => onBulkEmail("follow_up")}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/15 disabled:opacity-60"
-            >
-              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>إيميل متابعة للمحدد</span>
-            </button>
-          </div>
+                  <button
+                    type="button"
+                    disabled={isBulkWorking}
+                    onClick={() => onBulkEmail("follow_up")}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#020D2B] px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/15 disabled:opacity-60"
+                  >
+                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>إيميل متابعة للمحدد</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -1053,15 +1120,17 @@ export function MembersSection({
               <table className="w-full text-right text-sm">
                 <thead className="border-b border-white/10 bg-[#020D2B]/65 text-xs text-slate-400">
                   <tr>
-                    <th className="w-10 px-3 py-3.5">
-                      <input
-                        type="checkbox"
-                        aria-label="تحديد كل الأعضاء في الصفحة"
-                        checked={allVisibleSelected}
-                        onChange={onToggleAll}
-                        className="h-4 w-4 accent-[#FDC903]"
-                      />
-                    </th>
+                    {canBulkAny && (
+                      <th className="w-10 px-3 py-3.5">
+                        <input
+                          type="checkbox"
+                          aria-label="تحديد كل الأعضاء في الصفحة"
+                          checked={allVisibleSelected}
+                          onChange={onToggleAll}
+                          className="h-4 w-4 accent-[#FDC903]"
+                        />
+                      </th>
+                    )}
                     <th className="px-3 py-3.5 font-medium">العضو والمشروع</th>
                     <th className="px-3 py-3.5 font-medium">التواصل</th>
                     <th className="px-3 py-3.5 font-medium">الحالة</th>
@@ -1078,6 +1147,10 @@ export function MembersSection({
                       isBusy={updatingId === member.id}
                       isChecked={selectedIdSet.has(member.id)}
                       isConfirmDelete={confirmRowDeleteId === member.id}
+                      canBulkSelect={canBulkAny}
+                      canManage={canManageMembers}
+                      canOutreach={canOutreachMembers}
+                      canDelete={canDeleteMembers}
                       onToggleRow={onToggleRow}
                       onSelectMember={onSelectMember}
                       onTagChange={onTagChange}
@@ -1106,6 +1179,10 @@ export function MembersSection({
                   isBusy={updatingId === member.id}
                   isChecked={selectedIdSet.has(member.id)}
                   isConfirmDelete={confirmRowDeleteId === member.id}
+                  canBulkSelect={canBulkAny}
+                  canManage={canManageMembers}
+                  canOutreach={canOutreachMembers}
+                  canDelete={canDeleteMembers}
                   onToggleRow={onToggleRow}
                   onSelectMember={onSelectMember}
                   onQuickPatch={onQuickPatch}

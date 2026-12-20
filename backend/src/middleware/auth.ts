@@ -3,9 +3,13 @@ import jwt from "jsonwebtoken";
 import { getJwtSecret } from "../config/env.js";
 import { getPool } from "../db/pool.js";
 import {
-  isSuperAdmin,
-  normalizeAdminRole,
   type AdminRole,
+  type CommunityPermission,
+  hasAnyPermission,
+  hasPermission,
+  isSuperAdmin,
+  normalizeAdminPermissions,
+  normalizeAdminRole,
   type ScopedAdminIdentity,
 } from "../lib/roles.js";
 
@@ -14,6 +18,7 @@ export interface AdminTokenPayload {
   email: string;
   name: string;
   role: AdminRole;
+  permissions?: CommunityPermission[];
   managedGovernorates?: string[];
 }
 
@@ -107,10 +112,10 @@ export async function requireAdmin(
       email: string;
       name: string;
       role: string;
-      managed_governorates: string[] | null;
+      permissions: string[] | null;
       is_active: boolean;
     }>(
-      `SELECT id, email, name, role, managed_governorates, is_active
+      `SELECT id, email, name, role, permissions, is_active
        FROM admins
        WHERE id = $1
        LIMIT 1`,
@@ -136,14 +141,14 @@ export async function requireAdmin(
       return;
     }
 
+    const role = normalizeAdminRole(admin.role);
     const verifiedAdmin: ScopedAdminIdentity = {
       sub: admin.id,
       email: admin.email,
       name: admin.name,
-      role: normalizeAdminRole(admin.role),
-      managedGovernorates: Array.isArray(admin.managed_governorates)
-        ? admin.managed_governorates
-        : [],
+      role,
+      permissions: normalizeAdminPermissions(admin.permissions, role),
+      managedGovernorates: [],
     };
 
     if (adminLookupCache.size >= 50) {
@@ -175,4 +180,38 @@ export function requireSuperAdmin(
     return;
   }
   next();
+}
+
+export function requirePermission(
+  permission: CommunityPermission,
+  customMessage = "ليس لديك صلاحية تنفيذ هذا الإجراء داخل الـ Community.",
+) {
+  return (_req: Request, res: Response, next: NextFunction): void => {
+    const admin = getAuthAdmin(res);
+    if (!hasPermission(admin, permission)) {
+      res.status(403).json({
+        ok: false,
+        message: customMessage,
+      });
+      return;
+    }
+    next();
+  };
+}
+
+export function requireAnyPermission(
+  permissions: readonly CommunityPermission[],
+  customMessage = "ليس لديك صلاحية الوصول إلى هذا القسم في الـ Community.",
+) {
+  return (_req: Request, res: Response, next: NextFunction): void => {
+    const admin = getAuthAdmin(res);
+    if (!hasAnyPermission(admin, permissions)) {
+      res.status(403).json({
+        ok: false,
+        message: customMessage,
+      });
+      return;
+    }
+    next();
+  };
 }

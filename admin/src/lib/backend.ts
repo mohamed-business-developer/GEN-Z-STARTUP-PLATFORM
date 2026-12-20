@@ -11,7 +11,205 @@ export type WhatsAppTemplateKey =
   | "follow_up_call";
 export type MemberSort = "newest" | "oldest" | "name";
 export type CommunityPlatform = "whatsapp" | "discord";
-export type AdminRole = "super_admin" | "group_admin";
+export type AdminRole = "super_admin" | "community_admin";
+
+export const COMMUNITY_PERMISSIONS = [
+  "members.view",
+  "members.manage",
+  "members.outreach",
+  "members.export",
+  "members.delete",
+  "tasks.view",
+  "tasks.manage",
+  "audit.view",
+  "settings.manage",
+] as const;
+
+export type CommunityPermission = (typeof COMMUNITY_PERMISSIONS)[number];
+
+export const DEFAULT_COMMUNITY_PERMISSIONS: readonly CommunityPermission[] = [
+  "members.view",
+  "members.manage",
+  "members.outreach",
+  "members.export",
+  "tasks.view",
+];
+
+export interface CommunityPermissionMeta {
+  key: CommunityPermission;
+  label: string;
+  description: string;
+  category: "members" | "communication" | "operations";
+}
+
+export const COMMUNITY_PERMISSION_META: readonly CommunityPermissionMeta[] = [
+  {
+    key: "members.view",
+    label: "عرض الأعضاء والتقارير",
+    description: "الاطلاع على لوحة القيادة ودليل الأعضاء وسجل إجراءات كل عضو",
+    category: "members",
+  },
+  {
+    key: "members.manage",
+    label: "إدارة الأعضاء والقرارات",
+    description:
+      "قبول ورفض الطلبات، إضافة/تعديل عضو، حالات المتابعة، التصنيفات، وإسناد المشرفين",
+    category: "members",
+  },
+  {
+    key: "members.outreach",
+    label: "التواصل واتساب وإيميل",
+    description:
+      "إرسال رسائل الواتساب وتسجيل التواصل، وإرسال الإيميلات الفردية والجماعية",
+    category: "communication",
+  },
+  {
+    key: "members.export",
+    label: "تصدير البيانات CSV",
+    description: "تصدير قائمة الأعضاء أو النتائج المحددة بصيغة ملف CSV",
+    category: "communication",
+  },
+  {
+    key: "members.delete",
+    label: "حذف الأعضاء",
+    description: "حذف سجل عضو منفرداً أو تنفيذ الحذف الجماعي للأعضاء",
+    category: "communication",
+  },
+  {
+    key: "tasks.view",
+    label: "تنفيذ المهام والـ Targets",
+    description: "متابعة المهام المسندة وتحديث حالة التنفيذ والتقدم والملاحظات",
+    category: "operations",
+  },
+  {
+    key: "tasks.manage",
+    label: "إدارة وتوزيع المهام",
+    description:
+      "إنشاء وتعديل وحذف المهام والأهداف وإسنادها لباقي مشرفي الـ Community",
+    category: "operations",
+  },
+  {
+    key: "audit.view",
+    label: "عرض سجل النشاط الكامل",
+    description: "الاطلاع على Audit Log لكافة عمليات الفريق داخل المنصة",
+    category: "operations",
+  },
+  {
+    key: "settings.manage",
+    label: "إدارة إعدادات الـ Community",
+    description:
+      "التحكم في فتح التسجيل، رابط الدخول، قالب الترحيب، والإيميل التلقائي",
+    category: "operations",
+  },
+];
+
+export interface CommunityPermissionPreset {
+  id: string;
+  label: string;
+  hint: string;
+  permissions: readonly CommunityPermission[];
+}
+
+export const COMMUNITY_PERMISSION_PRESETS: readonly CommunityPermissionPreset[] =
+  [
+    {
+      id: "outreach",
+      label: "منسّق متابعة وتواصل",
+      hint: "عرض الأعضاء، التواصل بالواتساب والإيميل، ومتابعة مهامه",
+      permissions: ["members.view", "members.outreach", "tasks.view"],
+    },
+    {
+      id: "moderator",
+      label: "مشرف عمليات الأعضاء",
+      hint: "قبول/رفض وتعديل الأعضاء، التواصل، التصدير، والمهام المسندة",
+      permissions: [
+        "members.view",
+        "members.manage",
+        "members.outreach",
+        "members.export",
+        "tasks.view",
+      ],
+    },
+    {
+      id: "lead",
+      label: "قائد المهام والعمليات",
+      hint: "إدارة الأعضاء + توزيع المهام والـ Targets + عرض سجل النشاط",
+      permissions: [
+        "members.view",
+        "members.manage",
+        "members.outreach",
+        "members.export",
+        "tasks.view",
+        "tasks.manage",
+        "audit.view",
+      ],
+    },
+    {
+      id: "full",
+      label: "مسؤول Community كامل",
+      hint: "كل صلاحيات المجتمع والإعدادات (باستثناء إدارة حسابات الإدارة)",
+      permissions: [...COMMUNITY_PERMISSIONS],
+    },
+  ];
+
+export function normalizeClientAdminRole(
+  rawRole: string | null | undefined,
+): AdminRole {
+  if (rawRole === "community_admin" || rawRole === "group_admin") {
+    return "community_admin";
+  }
+  return "super_admin";
+}
+
+export function normalizeClientPermissions(
+  rawPermissions: readonly string[] | undefined,
+  role: AdminRole,
+): CommunityPermission[] {
+  if (role === "super_admin") {
+    return [...COMMUNITY_PERMISSIONS];
+  }
+  const allowed = new Set<string>(COMMUNITY_PERMISSIONS);
+  const base = Array.isArray(rawPermissions)
+    ? Array.from(
+        new Set(
+          rawPermissions.filter((p): p is CommunityPermission => allowed.has(p)),
+        ),
+      )
+    : [...DEFAULT_COMMUNITY_PERMISSIONS];
+  const merged = new Set<CommunityPermission>(base);
+  if (
+    merged.has("members.manage") ||
+    merged.has("members.outreach") ||
+    merged.has("members.export") ||
+    merged.has("members.delete")
+  ) {
+    merged.add("members.view");
+  }
+  if (merged.has("tasks.manage")) {
+    merged.add("tasks.view");
+  }
+  return COMMUNITY_PERMISSIONS.filter((p) => merged.has(p));
+}
+
+export function hasAdminPermission(
+  admin: Pick<AdminUser, "role" | "permissions"> | null | undefined,
+  permission: CommunityPermission,
+): boolean {
+  if (!admin) return false;
+  if (admin.role === "super_admin") return true;
+  const list = admin.permissions ?? DEFAULT_COMMUNITY_PERMISSIONS;
+  return list.includes(permission);
+}
+
+export function hasAnyAdminPermission(
+  admin: Pick<AdminUser, "role" | "permissions"> | null | undefined,
+  permissions: readonly CommunityPermission[],
+): boolean {
+  return permissions.some((permission) =>
+    hasAdminPermission(admin, permission),
+  );
+}
+
 export type TaskKind = "task" | "target";
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskStatus = "todo" | "in_progress" | "review" | "done";
@@ -22,6 +220,7 @@ export interface AdminUser {
   name: string;
   email: string;
   role: AdminRole;
+  permissions?: CommunityPermission[];
   managedGovernorates: string[];
 }
 
@@ -189,7 +388,7 @@ export interface CommunitySettings {
 export interface AdminBootstrapResponse {
   ok: boolean;
   admin: AdminUser | null;
-  membersData: MembersResponse;
+  membersData: MembersResponse | null;
   settings: CommunitySettings;
   governorates: GovernorateGroup[];
 }

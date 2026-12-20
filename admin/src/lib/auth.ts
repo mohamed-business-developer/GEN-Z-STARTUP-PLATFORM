@@ -4,6 +4,8 @@ import {
   type AdminBootstrapResponse,
   type AdminUser,
   callBackend,
+  normalizeClientAdminRole,
+  normalizeClientPermissions,
 } from "@/lib/backend";
 
 const UUID_PATTERN =
@@ -105,14 +107,14 @@ export async function getAuthenticatedAdmin(): Promise<AdminUser | null> {
       return null;
     }
 
+    const role = normalizeClientAdminRole(data.admin.role);
     return {
       id: data.admin.id ?? data.admin.sub ?? "",
       name: data.admin.name,
       email: data.admin.email,
-      role: data.admin.role === "group_admin" ? "group_admin" : "super_admin",
-      managedGovernorates: Array.isArray(data.admin.managedGovernorates)
-        ? data.admin.managedGovernorates
-        : [],
+      role,
+      permissions: normalizeClientPermissions(data.admin.permissions, role),
+      managedGovernorates: [],
     };
   } catch {
     return null;
@@ -151,15 +153,23 @@ export async function getAdminBootstrapData(
     }
 
     const data = (await response.json()) as Partial<AdminBootstrapResponse>;
-    if (!data.ok || !data.admin || !data.membersData) {
+    if (!data.ok || !data.admin || data.membersData === undefined) {
       return { status: "error", admin: await getAuthenticatedAdmin() };
     }
+
+    const role = normalizeClientAdminRole(data.admin.role);
+    const normalizedAdmin: AdminUser = {
+      ...data.admin,
+      role,
+      permissions: normalizeClientPermissions(data.admin.permissions, role),
+      managedGovernorates: [],
+    };
 
     return {
       status: "ok",
       data: {
         ok: true,
-        admin: data.admin,
+        admin: normalizedAdmin,
         membersData: data.membersData,
         settings: data.settings!,
         governorates: data.governorates ?? [],

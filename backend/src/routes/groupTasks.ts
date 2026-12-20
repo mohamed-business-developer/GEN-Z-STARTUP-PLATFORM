@@ -2,14 +2,21 @@ import { Router } from "express";
 import { logAdminAction } from "../db/audit.js";
 import { getPool } from "../db/pool.js";
 import { getGovernorateNameAr } from "../lib/governorates.js";
-import { canAccessGovernorate, isSuperAdmin } from "../lib/roles.js";
+import {
+  hasPermission,
+  normalizeAdminRole,
+} from "../lib/roles.js";
 import {
   createTaskSchema,
   taskQuerySchema,
   updateTaskSchema,
   uuidParamSchema,
 } from "../lib/validation.js";
-import { getAuthAdmin, requireSuperAdmin } from "../middleware/auth.js";
+import {
+  getAuthAdmin,
+  requireAnyPermission,
+  requirePermission,
+} from "../middleware/auth.js";
 
 export const groupTasksRouter = Router();
 
@@ -150,160 +157,153 @@ const TASK_SELECT_JOIN = `
   LEFT JOIN admins a ON a.id = t.assigned_to
 `;
 
-groupTasksRouter.get("/", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
+groupTasksRouter.get(
+  "/",
+  requireAnyPermission(
+    ["tasks.view", "tasks.manage"],
+    "ليس لديك صلاحية عرض المهام والأهداف.",
+  ),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
 
-    const parsed = taskQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message: "معاملات فلترة المهام والأهداف غير صالحة.",
-      });
-      return;
-    }
-
-    const { assignedTo, governorate, itemKind, status, priority, search } =
-      parsed.data;
-    const conditions: string[] = [];
-    const params: unknown[] = [];
-
-    if (!isSuperAdmin(authAdmin)) {
-      if (
-        governorate !== "all" &&
-        !canAccessGovernorate(authAdmin, governorate)
-      ) {
-        res.status(403).json({
+      const parsed = taskQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        res.status(400).json({
           ok: false,
-          message: "ليس لديك صلاحية للوصول إلى هذه التصفية.",
+          message: "معاملات فلترة المهام والأهداف غير صالحة.",
         });
         return;
       }
 
-      params.push(authAdmin.sub);
-      const subIdx = params.length;
-      params.push(authAdmin.managedGovernorates);
-      const govsIdx = params.length;
-      conditions.push(
-        `(t.assigned_to = $${subIdx} OR (t.assigned_to IS NULL AND (t.governorate_code = 'all' OR t.governorate_code = ANY($${govsIdx}::text[]))))`,
-      );
-    } else if (assignedTo !== "all") {
-      if (assignedTo === "unassigned") {
-        conditions.push("t.assigned_to IS NULL");
-      } else {
-        const uuidCheck = uuidParamSchema.safeParse(assignedTo);
-        if (!uuidCheck.success) {
-          res.status(400).json({ ok: false, message: "معرّف المشرف غير صالح." });
-          return;
-        }
-        params.push(uuidCheck.data);
-        conditions.push(`t.assigned_to = $${params.length}`);
-      }
-    }
+      const canManageTasks = hasPermission(authAdmin, "tasks.manage");
+      const { assignedTo, governorate, itemKind, status, priority, search } =
+        parsed.data;
+      const conditions: string[] = [];
+      const params: unknown[] = [];
 
-    if (governorate !== "all") {
-      params.push(governorate);
-      conditions.push(`t.governorate_code = $${params.length}`);
-    }
-
-    if (itemKind !== "all") {
-      params.push(itemKind);
-      conditions.push(`t.item_kind = $${params.length}`);
-    }
-
-    if (status !== "all") {
-      params.push(status);
-      conditions.push(`t.status = $${params.length}`);
-    }
-
-    if (priority !== "all") {
-      params.push(priority);
-      conditions.push(`t.priority = $${params.length}`);
-    }
-
-    if (search) {
-      params.push(`%${search}%`);
-      const idx = params.length;
-      conditions.push(
-        `(t.title ILIKE $${idx} OR t.description ILIKE $${idx} OR t.completion_notes ILIKE $${idx})`,
-      );
-    }
-
-    const whereClause =
-      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    const pool = getPool();
-
-    const tasksPromise = pool.query<TaskRow>(
-      `${TASK_SELECT_JOIN}
-       ${whereClause}
-       ORDER BY
-         CASE WHEN t.status = 'done' THEN 1 ELSE 0 END ASC,
-         CASE t.priority
-           WHEN 'urgent' THEN 0
-           WHEN 'high' THEN 1
-           WHEN 'medium' THEN 2
-           ELSE 3
-         END ASC,
-         t.due_date ASC NULLS LAST,
-         t.created_at DESC
-       LIMIT 300`,
-      params,
-    );
-
-    const assigneesPromise = isSuperAdmin(authAdmin)
-      ? pool.query<{
-          id: string;
-          name: string;
-          email: string;
-          role: string;
-          managed_governorates: string[] | null;
-        }>(
-          `SELECT id, name, email, role, managed_governorates
-           FROM admins
-           WHERE is_active = TRUE
-           ORDER BY CASE WHEN role = 'group_admin' THEN 0 ELSE 1 END ASC, name ASC`,
-        )
-      : Promise.resolve(null);
-
-    const [tasksRes, assigneesRes] = await Promise.all([
-      tasksPromise,
-      assigneesPromise,
-    ]);
-
-    const needsMemberCounts = tasksRes.rows.some(
-      (row) => row.metric_type !== "manual",
-    );
-    const countsMap: MemberCountsMap = needsMemberCounts
-      ? await loadGovernorateMemberCounts()
-      : new Map();
-
-    res.json({
-      ok: true,
-      tasks: tasksRes.rows.map((row) => serializeTask(row, countsMap)),
-      ...(assigneesRes
-        ? {
-            assignees: assigneesRes.rows.map((a) => ({
-              id: a.id,
-              name: a.name,
-              email: a.email,
-              role: a.role === "group_admin" ? "group_admin" : "super_admin",
-              managedGovernorates: Array.isArray(a.managed_governorates)
-                ? a.managed_governorates
-                : [],
-            })),
+      if (!canManageTasks) {
+        params.push(authAdmin.sub);
+        conditions.push(
+          `(t.assigned_to = $${params.length} OR t.assigned_to IS NULL)`,
+        );
+      } else if (assignedTo !== "all") {
+        if (assignedTo === "unassigned") {
+          conditions.push("t.assigned_to IS NULL");
+        } else {
+          const uuidCheck = uuidParamSchema.safeParse(assignedTo);
+          if (!uuidCheck.success) {
+            res.status(400).json({ ok: false, message: "معرّف المشرف غير صالح." });
+            return;
           }
-        : {}),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+          params.push(uuidCheck.data);
+          conditions.push(`t.assigned_to = $${params.length}`);
+        }
+      }
 
-groupTasksRouter.post("/", requireSuperAdmin, async (req, res, next) => {
+      if (governorate !== "all") {
+        params.push(governorate);
+        conditions.push(`t.governorate_code = $${params.length}`);
+      }
+
+      if (itemKind !== "all") {
+        params.push(itemKind);
+        conditions.push(`t.item_kind = $${params.length}`);
+      }
+
+      if (status !== "all") {
+        params.push(status);
+        conditions.push(`t.status = $${params.length}`);
+      }
+
+      if (priority !== "all") {
+        params.push(priority);
+        conditions.push(`t.priority = $${params.length}`);
+      }
+
+      if (search) {
+        params.push(`%${search}%`);
+        const idx = params.length;
+        conditions.push(
+          `(t.title ILIKE $${idx} OR t.description ILIKE $${idx} OR t.completion_notes ILIKE $${idx})`,
+        );
+      }
+
+      const whereClause =
+        conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+      const pool = getPool();
+
+      const tasksPromise = pool.query<TaskRow>(
+        `${TASK_SELECT_JOIN}
+         ${whereClause}
+         ORDER BY
+           CASE WHEN t.status = 'done' THEN 1 ELSE 0 END ASC,
+           CASE t.priority
+             WHEN 'urgent' THEN 0
+             WHEN 'high' THEN 1
+             WHEN 'medium' THEN 2
+             ELSE 3
+           END ASC,
+           t.due_date ASC NULLS LAST,
+           t.created_at DESC
+         LIMIT 300`,
+        params,
+      );
+
+      const assigneesPromise = canManageTasks
+        ? pool.query<{
+            id: string;
+            name: string;
+            email: string;
+            role: string;
+          }>(
+            `SELECT id, name, email, role
+             FROM admins
+             WHERE is_active = TRUE
+             ORDER BY CASE WHEN role IN ('community_admin', 'group_admin') THEN 0 ELSE 1 END ASC, name ASC`,
+          )
+        : Promise.resolve(null);
+
+      const [tasksRes, assigneesRes] = await Promise.all([
+        tasksPromise,
+        assigneesPromise,
+      ]);
+
+      const needsMemberCounts = tasksRes.rows.some(
+        (row) => row.metric_type !== "manual",
+      );
+      const countsMap: MemberCountsMap = needsMemberCounts
+        ? await loadGovernorateMemberCounts()
+        : new Map();
+
+      res.json({
+        ok: true,
+        tasks: tasksRes.rows.map((row) => serializeTask(row, countsMap)),
+        ...(assigneesRes
+          ? {
+              assignees: assigneesRes.rows.map((a) => ({
+                id: a.id,
+                name: a.name,
+                email: a.email,
+                role: normalizeAdminRole(a.role),
+                managedGovernorates: [],
+              })),
+            }
+          : {}),
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+groupTasksRouter.post(
+  "/",
+  requirePermission(
+    "tasks.manage",
+    "ليس لديك صلاحية إضافة مهام أو أهداف في الـ Community.",
+  ),
+  async (req, res, next) => {
   try {
     const authAdmin = getAuthAdmin(res)!;
     const parsed = createTaskSchema.safeParse(req.body ?? {});
@@ -406,179 +406,189 @@ groupTasksRouter.post("/", requireSuperAdmin, async (req, res, next) => {
   }
 });
 
-groupTasksRouter.patch("/:id", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
+groupTasksRouter.patch(
+  "/:id",
+  requireAnyPermission(
+    ["tasks.view", "tasks.manage"],
+    "ليس لديك صلاحية لتحديث المهام والأهداف.",
+  ),
+  async (req, res, next) => {
+    try {
+      const authAdmin = getAuthAdmin(res)!;
 
-    const idCheck = uuidParamSchema.safeParse(req.params.id);
-    if (!idCheck.success) {
-      res.status(400).json({ ok: false, message: "معرّف المهمة غير صالح." });
-      return;
-    }
-
-    const bodyCheck = updateTaskSchema.safeParse(req.body ?? {});
-    if (!bodyCheck.success) {
-      res.status(400).json({
-        ok: false,
-        message: bodyCheck.error.issues[0]?.message ?? "بيانات التحديث غير صالحة.",
-      });
-      return;
-    }
-
-    const pool = getPool();
-    const existingRes = await pool.query<TaskRow>(
-      `${TASK_SELECT_JOIN} WHERE t.id = $1 LIMIT 1`,
-      [idCheck.data],
-    );
-
-    if (existingRes.rowCount === 0) {
-      res.status(404).json({ ok: false, message: "المهمة أو التارجت غير موجود." });
-      return;
-    }
-
-    const existing = existingRes.rows[0];
-    const isSuper = isSuperAdmin(authAdmin);
-
-    if (!isSuper) {
-      const ownsTask =
-        existing.assigned_to === authAdmin.sub ||
-        (existing.assigned_to === null &&
-          (existing.governorate_code === "all" ||
-            canAccessGovernorate(authAdmin, existing.governorate_code)));
-      if (!ownsTask) {
-        res.status(403).json({
-          ok: false,
-          message: "ليس لديك صلاحية لتحديث هذه المهمة.",
-        });
+      const idCheck = uuidParamSchema.safeParse(req.params.id);
+      if (!idCheck.success) {
+        res.status(400).json({ ok: false, message: "معرّف المهمة غير صالح." });
         return;
       }
 
-      const d = bodyCheck.data;
-      const attemptsRestrictedEdit =
-        d.itemKind !== undefined ||
-        d.title !== undefined ||
-        d.description !== undefined ||
-        d.governorateCode !== undefined ||
-        d.assignedTo !== undefined ||
-        d.priority !== undefined ||
-        d.metricType !== undefined ||
-        d.targetValue !== undefined ||
-        d.targetUnit !== undefined ||
-        d.dueDate !== undefined;
-
-      if (attemptsRestrictedEdit) {
-        res.status(403).json({
-          ok: false,
-          message:
-            "صلاحيتك تسمح بتحديث حالة التنفيذ، التقدم اليدوي للتارجت، وملاحظات الإنجاز فقط.",
-        });
-        return;
-      }
-
-      if (d.currentValue !== undefined && existing.metric_type !== "manual") {
+      const bodyCheck = updateTaskSchema.safeParse(req.body ?? {});
+      if (!bodyCheck.success) {
         res.status(400).json({
           ok: false,
-          message: "هذا التارجت يُحسب تلقائياً من قاعدة بيانات الأعضاء.",
+          message:
+            bodyCheck.error.issues[0]?.message ?? "بيانات التحديث غير صالحة.",
         });
         return;
       }
+
+      const pool = getPool();
+      const existingRes = await pool.query<TaskRow>(
+        `${TASK_SELECT_JOIN} WHERE t.id = $1 LIMIT 1`,
+        [idCheck.data],
+      );
+
+      if (existingRes.rowCount === 0) {
+        res
+          .status(404)
+          .json({ ok: false, message: "المهمة أو التارجت غير موجود." });
+        return;
+      }
+
+      const existing = existingRes.rows[0];
+      const canManageTasks = hasPermission(authAdmin, "tasks.manage");
+
+      if (!canManageTasks) {
+        const ownsTask =
+          existing.assigned_to === authAdmin.sub ||
+          existing.assigned_to === null;
+        if (!ownsTask) {
+          res.status(403).json({
+            ok: false,
+            message: "ليس لديك صلاحية لتحديث هذه المهمة المسندة لمشرف آخر.",
+          });
+          return;
+        }
+
+        const d = bodyCheck.data;
+        const attemptsRestrictedEdit =
+          d.itemKind !== undefined ||
+          d.title !== undefined ||
+          d.description !== undefined ||
+          d.governorateCode !== undefined ||
+          d.assignedTo !== undefined ||
+          d.priority !== undefined ||
+          d.metricType !== undefined ||
+          d.targetValue !== undefined ||
+          d.targetUnit !== undefined ||
+          d.dueDate !== undefined;
+
+        if (attemptsRestrictedEdit) {
+          res.status(403).json({
+            ok: false,
+            message:
+              "صلاحيتك تسمح بتحديث حالة التنفيذ، التقدم اليدوي للتارجت، وملاحظات الإنجاز فقط.",
+          });
+          return;
+        }
+
+        if (d.currentValue !== undefined && existing.metric_type !== "manual") {
+          res.status(400).json({
+            ok: false,
+            message: "هذا التارجت يُحسب تلقائياً من قاعدة بيانات الأعضاء.",
+          });
+          return;
+        }
+      }
+
+      const updates: string[] = ["updated_at = NOW()"];
+      const params: unknown[] = [];
+      const d = bodyCheck.data;
+
+      if (canManageTasks) {
+        if (d.itemKind !== undefined) {
+          params.push(d.itemKind);
+          updates.push(`item_kind = $${params.length}`);
+        }
+        if (d.title !== undefined) {
+          params.push(d.title);
+          updates.push(`title = $${params.length}`);
+        }
+        if (d.description !== undefined) {
+          params.push(d.description);
+          updates.push(`description = $${params.length}`);
+        }
+        if (d.governorateCode !== undefined) {
+          params.push(d.governorateCode);
+          updates.push(`governorate_code = $${params.length}`);
+        }
+        if (d.assignedTo !== undefined) {
+          params.push(d.assignedTo);
+          updates.push(`assigned_to = $${params.length}`);
+        }
+        if (d.priority !== undefined) {
+          params.push(d.priority);
+          updates.push(`priority = $${params.length}`);
+        }
+        if (d.metricType !== undefined) {
+          params.push(d.metricType);
+          updates.push(`metric_type = $${params.length}`);
+        }
+        if (d.targetValue !== undefined) {
+          params.push(d.targetValue);
+          updates.push(`target_value = $${params.length}`);
+        }
+        if (d.targetUnit !== undefined) {
+          params.push(d.targetUnit);
+          updates.push(`target_unit = $${params.length}`);
+        }
+        if (d.dueDate !== undefined) {
+          params.push(d.dueDate);
+          updates.push(`due_date = $${params.length}`);
+        }
+      }
+
+      if (d.status !== undefined) {
+        params.push(d.status);
+        updates.push(`status = $${params.length}`);
+      }
+      if (d.currentValue !== undefined) {
+        params.push(d.currentValue);
+        updates.push(`current_value = $${params.length}`);
+      }
+      if (d.completionNotes !== undefined) {
+        params.push(d.completionNotes);
+        updates.push(`completion_notes = $${params.length}`);
+      }
+
+      params.push(idCheck.data);
+      await pool.query(
+        `UPDATE group_tasks SET ${updates.join(", ")} WHERE id = $${params.length}`,
+        params,
+      );
+
+      const [updatedRes, countsMap] = await Promise.all([
+        pool.query<TaskRow>(`${TASK_SELECT_JOIN} WHERE t.id = $1 LIMIT 1`, [
+          idCheck.data,
+        ]),
+        loadGovernorateMemberCounts(),
+      ]);
+
+      const task = serializeTask(updatedRes.rows[0], countsMap);
+      void logAdminAction({
+        actor: authAdmin,
+        action: "task.updated",
+        entityType: "task",
+        entityId: task.id,
+        governorateCode:
+          task.governorateCode === "all" ? "" : task.governorateCode,
+        summary: `حدّث ${task.itemKind === "target" ? "تارجت" : "مهمة"} "${task.title}" (الحالة: ${task.status})`,
+      });
+
+      res.json({ ok: true, task });
+    } catch (error) {
+      next(error);
     }
+  },
+);
 
-    const updates: string[] = ["updated_at = NOW()"];
-    const params: unknown[] = [];
-    const d = bodyCheck.data;
-
-    if (isSuper) {
-      if (d.itemKind !== undefined) {
-        params.push(d.itemKind);
-        updates.push(`item_kind = $${params.length}`);
-      }
-      if (d.title !== undefined) {
-        params.push(d.title);
-        updates.push(`title = $${params.length}`);
-      }
-      if (d.description !== undefined) {
-        params.push(d.description);
-        updates.push(`description = $${params.length}`);
-      }
-      if (d.governorateCode !== undefined) {
-        params.push(d.governorateCode);
-        updates.push(`governorate_code = $${params.length}`);
-      }
-      if (d.assignedTo !== undefined) {
-        params.push(d.assignedTo);
-        updates.push(`assigned_to = $${params.length}`);
-      }
-      if (d.priority !== undefined) {
-        params.push(d.priority);
-        updates.push(`priority = $${params.length}`);
-      }
-      if (d.metricType !== undefined) {
-        params.push(d.metricType);
-        updates.push(`metric_type = $${params.length}`);
-      }
-      if (d.targetValue !== undefined) {
-        params.push(d.targetValue);
-        updates.push(`target_value = $${params.length}`);
-      }
-      if (d.targetUnit !== undefined) {
-        params.push(d.targetUnit);
-        updates.push(`target_unit = $${params.length}`);
-      }
-      if (d.dueDate !== undefined) {
-        params.push(d.dueDate);
-        updates.push(`due_date = $${params.length}`);
-      }
-    }
-
-    if (d.status !== undefined) {
-      params.push(d.status);
-      updates.push(`status = $${params.length}`);
-    }
-    if (d.currentValue !== undefined) {
-      params.push(d.currentValue);
-      updates.push(`current_value = $${params.length}`);
-    }
-    if (d.completionNotes !== undefined) {
-      params.push(d.completionNotes);
-      updates.push(`completion_notes = $${params.length}`);
-    }
-
-    params.push(idCheck.data);
-    await pool.query(
-      `UPDATE group_tasks SET ${updates.join(", ")} WHERE id = $${params.length}`,
-      params,
-    );
-
-    const [updatedRes, countsMap] = await Promise.all([
-      pool.query<TaskRow>(`${TASK_SELECT_JOIN} WHERE t.id = $1 LIMIT 1`, [
-        idCheck.data,
-      ]),
-      loadGovernorateMemberCounts(),
-    ]);
-
-    const task = serializeTask(updatedRes.rows[0], countsMap);
-    void logAdminAction({
-      actor: authAdmin,
-      action: "task.updated",
-      entityType: "task",
-      entityId: task.id,
-      governorateCode:
-        task.governorateCode === "all" ? "" : task.governorateCode,
-      summary: `حدّث ${task.itemKind === "target" ? "تارجت" : "مهمة"} "${task.title}" (الحالة: ${task.status})`,
-    });
-
-    res.json({ ok: true, task });
-  } catch (error) {
-    next(error);
-  }
-});
-
-groupTasksRouter.delete("/:id", requireSuperAdmin, async (req, res, next) => {
+groupTasksRouter.delete(
+  "/:id",
+  requirePermission(
+    "tasks.manage",
+    "ليس لديك صلاحية حذف المهام والأهداف.",
+  ),
+  async (req, res, next) => {
   try {
     const authAdmin = getAuthAdmin(res)!;
     const idCheck = uuidParamSchema.safeParse(req.params.id);

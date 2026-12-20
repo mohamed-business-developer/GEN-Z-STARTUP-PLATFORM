@@ -16,14 +16,15 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import type {
-  AdminUser,
-  GroupTaskItem,
-  TaskAssigneeOption,
-  TaskKind,
-  TaskMetricType,
-  TaskPriority,
-  TaskStatus,
+import {
+  type AdminUser,
+  type GroupTaskItem,
+  hasAdminPermission,
+  type TaskAssigneeOption,
+  type TaskKind,
+  type TaskMetricType,
+  type TaskPriority,
+  type TaskStatus,
 } from "@/lib/backend";
 import { TasksGridSkeleton } from "@/components/Skeletons";
 import {
@@ -95,7 +96,7 @@ function toDateTimeLocalValue(iso: string | null): string {
 }
 
 export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
-  const isSuper = admin.role === "super_admin";
+  const canManageTasks = hasAdminPermission(admin, "tasks.manage");
   const initialCachedTasks = readClientCache<TasksCachePayload>(
     "tasks:all:all:all:all:0",
     60_000,
@@ -169,7 +170,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
         if (kindFilter !== "all") params.set("itemKind", kindFilter);
         if (statusFilter !== "all") params.set("status", statusFilter);
         if (priorityFilter !== "all") params.set("priority", priorityFilter);
-        if (isSuper && assignedToFilter !== "all") {
+        if (canManageTasks && assignedToFilter !== "all") {
           params.set("assignedTo", assignedToFilter);
         }
 
@@ -222,7 +223,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
     };
   }, [
     assignedToFilter,
-    isSuper,
+    canManageTasks,
     kindFilter,
     priorityFilter,
     queryKey,
@@ -235,7 +236,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
   }
 
   function openCreateModal(defaultKind: TaskKind) {
-    const firstMod = assignees.find((a) => a.role === "group_admin");
+    const firstMod = assignees.find((a) => a.role === "community_admin");
     setEditingTask(null);
     setItemKind(defaultKind);
     setTitle("");
@@ -502,7 +503,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
             ))}
           </div>
 
-          {isSuper && (
+          {canManageTasks && (
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -540,7 +541,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
             />
           </div>
 
-          {isSuper && (
+          {canManageTasks && (
             <select
               aria-label="فلترة حسب المشرف"
               value={assignedToFilter}
@@ -551,7 +552,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
               <option value="unassigned">غير مسند لمشرف محدد</option>
               {assignees.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.role === "super_admin" ? "Super Admin" : "مشرف"})
+                  {a.name} ({a.role === "super_admin" ? "Super Admin" : "Community Admin"})
                 </option>
               ))}
             </select>
@@ -607,14 +608,14 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
       ) : visibleTasks.length === 0 ? (
         <div className="rounded-2xl border border-white/10 bg-[#04143D]/70 p-10 text-center">
           <p className="text-sm font-semibold text-white">
-            {isSuper
+            {canManageTasks
               ? "لا توجد مهام أو أهداف مطابقة للفلترة حالياً"
               : "لا توجد مهام أو أهداف مسندة إليك حالياً"}
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            {isSuper
+            {canManageTasks
               ? "اضغط «إضافة Task» أو «إضافة Target» لإسناد تكليف جديد لأي مشرف."
-              : "سيظهر هنا كل Task أو Target يكلفك به السوبر أدمن."}
+              : "سيظهر هنا كل Task أو Target يكلفك به مسؤول المهام أو السوبر أدمن."}
           </p>
         </div>
       ) : (
@@ -874,7 +875,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
                     </button>
                   </div>
 
-                  {isSuper && (
+                  {canManageTasks && (
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -923,8 +924,8 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
         </div>
       )}
 
-      {/* Super Admin Create / Edit Modal */}
-      {isSuper && showModal && (
+      {/* Create / Edit Modal */}
+      {canManageTasks && showModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
           role="dialog"
@@ -1046,7 +1047,7 @@ export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
                   {assignees.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name} (
-                      {a.role === "super_admin" ? "Super Admin" : "مشرف مجتمع"})
+                      {a.role === "super_admin" ? "Super Admin" : "Community Admin"})
                     </option>
                   ))}
                 </select>

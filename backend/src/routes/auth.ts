@@ -1,7 +1,10 @@
 import bcrypt from "bcryptjs";
 import { Router } from "express";
 import { getPool } from "../db/pool.js";
-import { normalizeAdminRole } from "../lib/roles.js";
+import {
+  normalizeAdminPermissions,
+  normalizeAdminRole,
+} from "../lib/roles.js";
 import { changePasswordSchema, loginSchema } from "../lib/validation.js";
 import {
   getAuthAdmin,
@@ -46,10 +49,10 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
       email: string;
       password_hash: string;
       role: string;
-      managed_governorates: string[] | null;
+      permissions: string[] | null;
       is_active: boolean;
     }>(
-      `SELECT id, name, email, password_hash, role, managed_governorates, is_active
+      `SELECT id, name, email, password_hash, role, permissions, is_active
        FROM admins
        WHERE LOWER(email) = LOWER($1)
        LIMIT 1`,
@@ -83,9 +86,8 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
     }
 
     const role = normalizeAdminRole(admin.role);
-    const managedGovernorates = Array.isArray(admin.managed_governorates)
-      ? admin.managed_governorates
-      : [];
+    const permissions = normalizeAdminPermissions(admin.permissions, role);
+    const managedGovernorates: string[] = [];
 
     await pool.query("UPDATE admins SET last_login_at = NOW() WHERE id = $1", [
       admin.id,
@@ -97,6 +99,7 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
       email: admin.email,
       name: admin.name,
       role,
+      permissions,
       managedGovernorates,
     });
 
@@ -108,6 +111,7 @@ authRouter.post("/login", loginRateLimiter, async (req, res, next) => {
         name: admin.name,
         email: admin.email,
         role,
+        permissions,
         managedGovernorates,
       },
     });
@@ -129,7 +133,8 @@ authRouter.get("/me", requireAdmin, (_req, res) => {
       name: admin.name,
       email: admin.email,
       role: admin.role,
-      managedGovernorates: admin.managedGovernorates,
+      permissions: admin.permissions,
+      managedGovernorates: [],
     },
   });
 });

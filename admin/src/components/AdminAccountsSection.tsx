@@ -14,7 +14,16 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import type { AdminAccount, AdminRole, AdminUser } from "@/lib/backend";
+import {
+  type AdminAccount,
+  type AdminRole,
+  type AdminUser,
+  COMMUNITY_PERMISSION_META,
+  COMMUNITY_PERMISSION_PRESETS,
+  type CommunityPermission,
+  DEFAULT_COMMUNITY_PERMISSIONS,
+  normalizeClientPermissions,
+} from "@/lib/backend";
 import { AdminCardsSkeleton } from "@/components/Skeletons";
 import {
   invalidateClientCache,
@@ -50,7 +59,10 @@ export function AdminAccountsSection({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<AdminRole>("group_admin");
+  const [role, setRole] = useState<AdminRole>("community_admin");
+  const [permissions, setPermissions] = useState<CommunityPermission[]>([
+    ...DEFAULT_COMMUNITY_PERMISSIONS,
+  ]);
   const [isActive, setIsActive] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -112,7 +124,8 @@ export function AdminAccountsSection({
     setName("");
     setEmail("");
     setPassword("");
-    setRole("group_admin");
+    setRole("community_admin");
+    setPermissions([...DEFAULT_COMMUNITY_PERMISSIONS]);
     setIsActive(true);
     setFormError(null);
     setShowModal(true);
@@ -124,9 +137,27 @@ export function AdminAccountsSection({
     setEmail(account.email);
     setPassword("");
     setRole(account.role);
+    setPermissions(normalizeClientPermissions(account.permissions, account.role));
     setIsActive(account.isActive);
     setFormError(null);
     setShowModal(true);
+  }
+
+  function handleTogglePermission(perm: CommunityPermission) {
+    setPermissions((prev) => {
+      const has = prev.includes(perm);
+      if (has) {
+        let next = prev.filter((item) => item !== perm);
+        if (perm === "members.view") {
+          next = next.filter((item) => !item.startsWith("members."));
+        }
+        if (perm === "tasks.view") {
+          next = next.filter((item) => item !== "tasks.manage");
+        }
+        return next;
+      }
+      return normalizeClientPermissions([...prev, perm], "community_admin");
+    });
   }
 
   async function handleSaveAccount(event: FormEvent<HTMLFormElement>) {
@@ -138,12 +169,18 @@ export function AdminAccountsSection({
       return;
     }
 
+    if (role === "community_admin" && permissions.length === 0) {
+      setFormError("اختر صلاحية واحدة على الأقل لمشرف الـ Community.");
+      return;
+    }
+
     setIsSaving(true);
     try {
       const payload: Record<string, unknown> = {
         name: name.trim(),
         email: email.trim(),
         role,
+        ...(role === "community_admin" ? { permissions } : {}),
         managedGovernorates: [],
         isActive,
       };
@@ -231,8 +268,8 @@ export function AdminAccountsSection({
   }
 
   const superCount = accounts.filter((a) => a.role === "super_admin").length;
-  const groupAdminCount = accounts.filter(
-    (a) => a.role === "group_admin",
+  const communityAdminCount = accounts.filter(
+    (a) => a.role === "community_admin",
   ).length;
 
   return (
@@ -246,14 +283,16 @@ export function AdminAccountsSection({
             </div>
             <div>
               <h2 className="text-lg font-bold text-white">
-                إدارة حسابات المشرفين والصلاحيات
+                إدارة حسابات الإدارة وصلاحيات الـ Community
               </h2>
               <p className="mt-0.5 text-xs leading-5 text-slate-300">
                 أضف مشرفين بدور{" "}
-                <strong className="text-[#FDC903]">Super Admin</strong> (صلاحية
-                كاملة) أو{" "}
-                <strong className="text-sky-300">مشرف مجتمع (Group Admin)</strong>{" "}
-                لإدارة الأعضاء وتنفيذ المهام والأهداف داخل الـ Community.
+                <strong className="text-[#FDC903]">Super Admin</strong> (تحكم
+                كامل في المنصة وحسابات الفريق) أو{" "}
+                <strong className="text-sky-300">
+                  مشرف مجتمع (Community Admin)
+                </strong>{" "}
+                مع تخصيص دقيق لصلاحياته وقوالبه داخل الـ Community.
               </p>
             </div>
           </div>
@@ -273,7 +312,7 @@ export function AdminAccountsSection({
             Super Admins: {superCount}
           </span>
           <span className="rounded-xl border border-sky-400/30 bg-sky-400/10 px-3 py-1.5 font-semibold text-sky-300">
-            مشرفو المجتمع: {groupAdminCount}
+            مشرفو الـ Community: {communityAdminCount}
           </span>
         </div>
       </div>
@@ -339,7 +378,7 @@ export function AdminAccountsSection({
                         ) : (
                           <ShieldAlert className="h-3 w-3" />
                         )}
-                        {isSuper ? "Super Admin" : "مشرف مجتمع"}
+                        {isSuper ? "Super Admin" : "Community Admin"}
                       </span>
 
                       <span
@@ -354,23 +393,50 @@ export function AdminAccountsSection({
                     </div>
                   </div>
 
-                  {/* Scope Pill */}
-                  <div className="rounded-xl border border-white/[0.07] bg-[#020D2B]/70 p-3">
+                  {/* Scope Pill & Permissions Summary */}
+                  <div className="space-y-2 rounded-xl border border-white/[0.07] bg-[#020D2B]/70 p-3">
                     {isSuper ? (
                       <p className="inline-flex items-center gap-1.5 text-xs text-[#FFD93D]">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                         <span>
-                          تحكم كامل بجميع الأعضاء والمهام والإعدادات والحسابات
+                          تحكم كامل بجميع أعضاء الـ Community والمهام والإعدادات
+                          وحسابات الفريق
                         </span>
                       </p>
                     ) : (
-                      <p className="inline-flex items-center gap-1.5 text-xs text-sky-200">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-sky-300" />
-                        <span>
-                          إدارة الأعضاء ومتابعة الطلبات وتنفيذ المهام والأهداف داخل
-                          الـ Community
-                        </span>
-                      </p>
+                      <>
+                        <p className="inline-flex items-center gap-1.5 text-xs text-sky-200">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                          <span>
+                            صلاحيات مخصصة داخل الـ Community (
+                            {
+                              normalizeClientPermissions(
+                                acc.permissions,
+                                acc.role,
+                              ).length
+                            }{" "}
+                            من {COMMUNITY_PERMISSION_META.length}):
+                          </span>
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {normalizeClientPermissions(
+                            acc.permissions,
+                            acc.role,
+                          ).map((permKey) => {
+                            const meta = COMMUNITY_PERMISSION_META.find(
+                              (m) => m.key === permKey,
+                            );
+                            return (
+                              <span
+                                key={permKey}
+                                className="rounded-md border border-sky-400/20 bg-sky-400/10 px-2 py-0.5 text-[10px] font-medium text-sky-200"
+                              >
+                                {meta?.label ?? permKey}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </>
                     )}
                   </div>
                 </div>
@@ -553,19 +619,19 @@ export function AdminAccountsSection({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <button
                     type="button"
-                    onClick={() => setRole("group_admin")}
+                    onClick={() => setRole("community_admin")}
                     className={`cursor-pointer rounded-xl border p-3.5 text-right transition-colors ${
-                      role === "group_admin"
+                      role === "community_admin"
                         ? "border-sky-400 bg-sky-400/12"
                         : "border-white/10 bg-[#020D2B] hover:border-white/25"
                     }`}
                   >
                     <p className="text-xs font-bold text-sky-300">
-                      مشرف مجتمع (Group Admin)
+                      مشرف مجتمع (Community Admin)
                     </p>
                     <p className="mt-1 text-[11px] leading-5 text-slate-300">
-                      يدير الأعضاء، يتابع الطلبات، وينفّذ المهام والـ Targets داخل
-                      الـ Community.
+                      صلاحيات مرنة لإدارة الأعضاء، التواصل، التصدير، المهام
+                      والـ Targets، وسجل النشاط داخل الـ Community.
                     </p>
                   </button>
 
@@ -583,11 +649,117 @@ export function AdminAccountsSection({
                     </p>
                     <p className="mt-1 text-[11px] leading-5 text-slate-300">
                       تحكم كامل في المنصة، حسابات الإدارة، سجل النشاط، وإعدادات
-                      الـ Community.
+                      الـ Community بدون قيود.
                     </p>
                   </button>
                 </div>
               </div>
+
+              {/* Community Presets & Granular Permissions */}
+              {role === "community_admin" && (
+                <div className="space-y-4 rounded-2xl border border-sky-400/25 bg-[#020D2B]/75 p-4">
+                  <div>
+                    <p className="text-xs font-bold text-sky-300">
+                      قوالب صلاحيات جاهزة للـ Community
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      اختر مستوى جاهزاً لتعبئة الصلاحيات تلقائياً أو خصّص كل
+                      صلاحية بالأسفل:
+                    </p>
+                    <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                      {COMMUNITY_PERMISSION_PRESETS.map((preset) => {
+                        const isPresetMatch =
+                          permissions.length === preset.permissions.length &&
+                          preset.permissions.every((p) =>
+                            permissions.includes(p),
+                          );
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() =>
+                              setPermissions(
+                                normalizeClientPermissions(
+                                  preset.permissions,
+                                  "community_admin",
+                                ),
+                              )
+                            }
+                            className={`cursor-pointer rounded-xl border p-2.5 text-right transition-colors ${
+                              isPresetMatch
+                                ? "border-[#FDC903] bg-[#FDC903]/12"
+                                : "border-white/10 bg-[#04143D]/70 hover:border-white/25"
+                            }`}
+                          >
+                            <p className="text-xs font-bold text-white">
+                              {preset.label}
+                            </p>
+                            <p className="mt-0.5 text-[10px] leading-4 text-slate-400">
+                              {preset.hint}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-white/10 pt-3">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-white">
+                        الصلاحيات التفصيلية ({permissions.length} من{" "}
+                        {COMMUNITY_PERMISSION_META.length})
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPermissions(
+                            permissions.length ===
+                              COMMUNITY_PERMISSION_META.length
+                              ? [...DEFAULT_COMMUNITY_PERMISSIONS]
+                              : COMMUNITY_PERMISSION_META.map((m) => m.key),
+                          )
+                        }
+                        className="cursor-pointer text-[11px] font-medium text-[#FDC903] hover:underline"
+                      >
+                        {permissions.length === COMMUNITY_PERMISSION_META.length
+                          ? "العودة للافتراضي"
+                          : "تحديد كل الصلاحيات"}
+                      </button>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {COMMUNITY_PERMISSION_META.map((perm) => {
+                        const checked = permissions.includes(perm.key);
+                        return (
+                          <label
+                            key={perm.key}
+                            className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 transition-colors ${
+                              checked
+                                ? "border-sky-400/45 bg-sky-400/10"
+                                : "border-white/10 bg-[#04143D]/55 hover:border-white/20"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => handleTogglePermission(perm.key)}
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-[#FDC903]"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-white">
+                                {perm.label}
+                              </p>
+                              <p className="mt-0.5 text-[10px] leading-4 text-slate-400">
+                                {perm.description}
+                              </p>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-200">
                 <input

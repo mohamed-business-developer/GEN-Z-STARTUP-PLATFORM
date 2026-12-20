@@ -225,7 +225,7 @@ export function AuditLogsSection() {
                       >
                         {log.actorRole === "super_admin"
                           ? "Super Admin"
-                          : "Group Admin"}
+                          : "Community Admin"}
                       </span>
                       <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
                         {ENTITY_LABELS[log.entityType] ?? log.entityType}

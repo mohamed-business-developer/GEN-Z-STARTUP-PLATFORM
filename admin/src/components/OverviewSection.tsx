@@ -29,6 +29,7 @@ export function OverviewSection({
   summary,
   recentMembers,
   isLoading = false,
+  canManageMembers = true,
   onOpenMembersFilter,
   onSelectMember,
   onQuickApprove,
@@ -36,6 +37,7 @@ export function OverviewSection({
   summary: MembersSummary | undefined;
   recentMembers: CommunityMember[];
   isLoading?: boolean;
+  canManageMembers?: boolean;
   onOpenMembersFilter: (status: "all" | MemberStatus) => void;
   onSelectMember: (member: CommunityMember) => void;
   onQuickApprove: (memberId: string) => void;
@@ -343,7 +345,7 @@ export function OverviewSection({
                       >
                         {badge.label}
                       </span>
-                      {member.status === "new" && (
+                      {canManageMembers && member.status === "new" && (
                         <button
                           type="button"
                           onClick={() => onQuickApprove(member.id)}

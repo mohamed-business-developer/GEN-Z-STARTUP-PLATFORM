@@ -19,16 +19,18 @@ import {
   SettingsSkeleton,
   TasksSectionSkeleton,
 } from "@/components/Skeletons";
-import type {
-  AdminUser,
-  CommunityMember,
-  CommunitySettings,
-  FollowUpStatus,
-  MemberSort,
-  MemberStatus,
-  MembersResponse,
-  ProjectStage,
-  WhatsAppTemplateKey,
+import {
+  type AdminUser,
+  type CommunityMember,
+  type CommunitySettings,
+  type FollowUpStatus,
+  hasAdminPermission,
+  hasAnyAdminPermission,
+  type MemberSort,
+  type MemberStatus,
+  type MembersResponse,
+  type ProjectStage,
+  type WhatsAppTemplateKey,
 } from "@/lib/backend";
 import {
   invalidateClientCache,
@@ -81,7 +83,6 @@ const ChangePasswordModal = dynamic(() =>
   import("@/components/ChangePasswordModal").then((m) => m.ChangePasswordModal),
 );
 
-const SUPER_ONLY_TABS: AdminTab[] = ["admins", "audit", "settings"];
 const VALID_TABS: AdminTab[] = [
   "overview",
   "members",
@@ -164,15 +165,54 @@ export function AdminDashboard({
   const searchParams = useSearchParams();
   const isSuper = admin.role === "super_admin";
 
+  const canViewMembers = hasAdminPermission(admin, "members.view");
+  const canManageMembers = hasAdminPermission(admin, "members.manage");
+  const canOutreachMembers = hasAdminPermission(admin, "members.outreach");
+  const canExportMembers = hasAdminPermission(admin, "members.export");
+  const canDeleteMembers = hasAdminPermission(admin, "members.delete");
+  const canViewTasks = hasAnyAdminPermission(admin, [
+    "tasks.view",
+    "tasks.manage",
+  ]);
+  const canViewAudit = hasAdminPermission(admin, "audit.view");
+  const canManageSettings = hasAdminPermission(admin, "settings.manage");
+
+  function canAccessTab(tab: AdminTab): boolean {
+    switch (tab) {
+      case "overview":
+      case "members":
+        return canViewMembers;
+      case "tasks":
+        return canViewTasks;
+      case "admins":
+        return isSuper;
+      case "audit":
+        return canViewAudit;
+      case "settings":
+        return canManageSettings;
+      default:
+        return false;
+    }
+  }
+
+  const firstAllowedTab: AdminTab = canViewMembers
+    ? "overview"
+    : canViewTasks
+      ? "tasks"
+      : canViewAudit
+        ? "audit"
+        : canManageSettings
+          ? "settings"
+          : "overview";
+
   const requestedTab = parseEnumParam(
     searchParams.get("tab"),
     VALID_TABS,
-    "overview",
+    firstAllowedTab,
   );
-  const initialTab =
-    !isSuper && SUPER_ONLY_TABS.includes(requestedTab)
-      ? "overview"
-      : requestedTab;
+  const initialTab = canAccessTab(requestedTab)
+    ? requestedTab
+    : firstAllowedTab;
 
   const initialStage = parseEnumParam(
     searchParams.get("stage"),
@@ -249,7 +289,7 @@ export function AdminDashboard({
   const [isExporting, setIsExporting] = useState(false);
 
   const queryKey = `${page}:${stageFilter}:${statusFilter}:${followUpFilter}:${assignedToFilter}:${tagFilter}:${sortOrder}:${debouncedSearch}:${reloadKey}`;
-  const isLoading = resolvedKey !== queryKey;
+  const isLoading = canViewMembers && resolvedKey !== queryKey;
 
   const syncUrl = useCallback(
     (overrides?: {
@@ -324,7 +364,7 @@ export function AdminDashboard({
   }, [initialMembersData, initialQueryKey]);
 
   useEffect(() => {
-    if (resolvedKey === queryKey) {
+    if (!canViewMembers || resolvedKey === queryKey) {
       return;
     }
 
@@ -437,6 +477,7 @@ export function AdminDashboard({
     reloadKey,
     queryKey,
     resolvedKey,
+    canViewMembers,
     router,
   ]);
 
@@ -483,7 +524,7 @@ export function AdminDashboard({
   }
 
   function selectTab(nextTab: AdminTab) {
-    if (!isSuper && SUPER_ONLY_TABS.includes(nextTab)) return;
+    if (!canAccessTab(nextTab)) return;
     startTransition(() => {
       setActiveTab(nextTab);
     });
@@ -815,16 +856,18 @@ export function AdminDashboard({
                 </span>
               )}
 
-              <button
-                type="button"
-                onClick={() => void handleExportCsv()}
-                disabled={isExporting}
-                title="تصدير جميع النتائج المطابقة للفلاتر"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/12 bg-[#04143D] px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-[#FDC903]/45 hover:text-[#FDC903] disabled:opacity-60"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">تصدير الكل CSV</span>
-              </button>
+              {canViewMembers && canExportMembers && (
+                <button
+                  type="button"
+                  onClick={() => void handleExportCsv()}
+                  disabled={isExporting}
+                  title="تصدير جميع النتائج المطابقة للفلاتر"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/12 bg-[#04143D] px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-[#FDC903]/45 hover:text-[#FDC903] disabled:opacity-60"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">تصدير الكل CSV</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -865,11 +908,12 @@ export function AdminDashboard({
             </div>
           )}
 
-          {activeTab === "overview" && (
+          {canViewMembers && activeTab === "overview" && (
             <OverviewSection
               summary={summary}
               recentMembers={members}
               isLoading={isLoading}
+              canManageMembers={canManageMembers}
               onOpenMembersFilter={(nextStatus) => {
                 startTransition(() => {
                   setStatusFilter(nextStatus);
@@ -888,12 +932,16 @@ export function AdminDashboard({
             />
           )}
 
-          {activeTab === "members" && (
+          {canViewMembers && activeTab === "members" && (
             <MembersSection
               members={members}
               pagination={pagination}
               isLoading={isLoading}
               hasData={Boolean(data)}
+              canManageMembers={canManageMembers}
+              canOutreachMembers={canOutreachMembers}
+              canExportMembers={canExportMembers}
+              canDeleteMembers={canDeleteMembers}
               searchInput={searchInput}
               stageFilter={stageFilter}
               statusFilter={statusFilter}
@@ -1007,15 +1055,17 @@ export function AdminDashboard({
             />
           )}
 
-          {activeTab === "tasks" && <TasksTargetsSection admin={admin} />}
+          {canViewTasks && activeTab === "tasks" && (
+            <TasksTargetsSection admin={admin} />
+          )}
 
           {isSuper && activeTab === "admins" && (
             <AdminAccountsSection currentAdmin={admin} />
           )}
 
-          {isSuper && activeTab === "audit" && <AuditLogsSection />}
+          {canViewAudit && activeTab === "audit" && <AuditLogsSection />}
 
-          {isSuper && activeTab === "settings" && (
+          {canManageSettings && activeTab === "settings" && (
             <SettingsSection
               key={settings ? "loaded" : "loading"}
               settings={settings}
@@ -1026,13 +1076,16 @@ export function AdminDashboard({
         </main>
       </div>
 
-      {drawerMember && (
+      {canViewMembers && drawerMember && (
         <MemberDetailDrawer
           key={`${drawerMember.id}:${drawerInitialTab}`}
           member={drawerMember}
           initialTab={drawerInitialTab}
           moderators={summary?.moderators ?? []}
           settings={settings}
+          canManage={canManageMembers}
+          canOutreach={canOutreachMembers}
+          canDelete={canDeleteMembers}
           onClose={() => setDrawerMember(null)}
           onUpdated={(updated) => {
             setDrawerMember(updated);
@@ -1042,7 +1095,7 @@ export function AdminDashboard({
         />
       )}
 
-      {showAddMember && (
+      {canManageMembers && showAddMember && (
         <AddMemberModal
           onClose={() => setShowAddMember(false)}
           onCreated={() => {

@@ -13,7 +13,11 @@ import {
   X,
 } from "lucide-react";
 import logoImg from "@/assets/logo.png";
-import type { AdminUser } from "@/lib/backend";
+import {
+  type AdminUser,
+  hasAdminPermission,
+  hasAnyAdminPermission,
+} from "@/lib/backend";
 import { preloadAdminTab, preloadChangePasswordModal } from "@/lib/preload";
 
 export type AdminTab =
@@ -29,7 +33,7 @@ interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
   badge?: number;
-  superAdminOnly?: boolean;
+  visible: boolean;
 }
 
 export function AdminSidebar({
@@ -52,43 +56,56 @@ export function AdminSidebar({
   onCloseMobile?: () => void;
 }) {
   const isSuper = admin.role === "super_admin";
+  const canViewMembers = hasAdminPermission(admin, "members.view");
+  const canViewTasks = hasAnyAdminPermission(admin, [
+    "tasks.view",
+    "tasks.manage",
+  ]);
+  const canManageTasks = hasAdminPermission(admin, "tasks.manage");
+  const canViewAudit = hasAdminPermission(admin, "audit.view");
+  const canManageSettings = hasAdminPermission(admin, "settings.manage");
 
   const navItems: NavItem[] = [
-    { id: "overview", label: "نظرة عامة وتقارير", icon: LayoutDashboard },
+    {
+      id: "overview",
+      label: "نظرة عامة وتقارير",
+      icon: LayoutDashboard,
+      visible: canViewMembers,
+    },
     {
       id: "members",
       label: "إدارة الأعضاء",
       icon: Users,
       badge: newMembersCount,
+      visible: canViewMembers,
     },
     {
       id: "tasks",
-      label: isSuper ? "المهام والأهداف" : "مهامي وأهدافي",
+      label: canManageTasks ? "المهام والأهداف" : "مهامي وأهدافي",
       icon: ClipboardList,
+      visible: canViewTasks,
     },
     {
       id: "admins",
       label: "حسابات الإدارة",
       icon: UserCog,
-      superAdminOnly: true,
+      visible: isSuper,
     },
     {
       id: "audit",
       label: "سجل النشاط",
       icon: Activity,
-      superAdminOnly: true,
+      visible: canViewAudit,
     },
     {
       id: "settings",
       label: "إعدادات المجتمع",
       icon: Settings,
-      superAdminOnly: true,
+      visible: canManageSettings,
     },
   ];
 
-  const visibleNavItems = navItems.filter(
-    (item) => !item.superAdminOnly || isSuper,
-  );
+  const visibleNavItems = navItems.filter((item) => item.visible);
 
   return (
     <div className="flex h-full flex-col justify-between p-4">
@@ -102,7 +119,7 @@ export function AdminSidebar({
               className="h-9 w-auto object-contain"
             />
             <p className="mt-1.5 text-[11px] font-medium text-slate-400">
-              {isSuper ? "بوابة السوبر أدمن" : "لوحة المشرف والمهام"}
+              {isSuper ? "بوابة السوبر أدمن" : "مشرف الـ Community"}
             </p>
           </div>
           {onCloseMobile && (
@@ -175,7 +192,7 @@ export function AdminSidebar({
                   : "bg-sky-400/20 text-sky-300"
               }`}
             >
-              {isSuper ? "Super Admin" : "Group Admin"}
+              {isSuper ? "Super Admin" : "Community Admin"}
             </span>
           </div>
           <p

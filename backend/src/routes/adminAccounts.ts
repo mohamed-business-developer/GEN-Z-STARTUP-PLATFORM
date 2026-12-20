@@ -3,7 +3,10 @@ import { Router } from "express";
 import { logAdminAction } from "../db/audit.js";
 import { getPool } from "../db/pool.js";
 import { invalidateCachePrefix } from "../lib/cache.js";
-import { normalizeAdminRole } from "../lib/roles.js";
+import {
+  normalizeAdminPermissions,
+  normalizeAdminRole,
+} from "../lib/roles.js";
 import {
   createAdminSchema,
   updateAdminSchema,
@@ -24,6 +27,7 @@ interface AdminRow {
   name: string;
   email: string;
   role: string;
+  permissions: string[] | null;
   managed_governorates: string[] | null;
   is_active: boolean;
   last_login_at: string | null;
@@ -38,12 +42,8 @@ function serializeAdminAccount(row: AdminRow) {
     name: row.name,
     email: row.email,
     role,
-    managedGovernorates:
-      role === "super_admin"
-        ? []
-        : Array.isArray(row.managed_governorates)
-          ? row.managed_governorates
-          : [],
+    permissions: normalizeAdminPermissions(row.permissions, role),
+    managedGovernorates: [],
     isActive: row.is_active,
     lastLoginAt: row.last_login_at,
     createdAt: row.created_at,
@@ -59,6 +59,7 @@ adminAccountsRouter.get("/", async (_req, res, next) => {
          a.name,
          a.email,
          a.role,
+         a.permissions,
          a.managed_governorates,
          a.is_active,
          a.last_login_at,
@@ -66,7 +67,7 @@ adminAccountsRouter.get("/", async (_req, res, next) => {
          COUNT(l.id)::text AS actions_count
        FROM admins a
        LEFT JOIN admin_audit_logs l ON l.actor_id = a.id
-       GROUP BY a.id, a.name, a.email, a.role, a.managed_governorates, a.is_active, a.last_login_at, a.created_at
+       GROUP BY a.id, a.name, a.email, a.role, a.permissions, a.managed_governorates, a.is_active, a.last_login_at, a.created_at
        ORDER BY
          CASE WHEN a.role = 'super_admin' THEN 0 ELSE 1 END ASC,
          a.created_at ASC`,
@@ -95,21 +96,20 @@ adminAccountsRouter.post("/", async (req, res, next) => {
     }
 
     const data = parsed.data;
-    const managedGovs =
-      data.role === "super_admin" ? [] : data.managedGovernorates;
+    const permissions = normalizeAdminPermissions(data.permissions, data.role);
     const passwordHash = await bcrypt.hash(data.password, 12);
 
     try {
       const inserted = await getPool().query<AdminRow>(
-        `INSERT INTO admins (name, email, password_hash, role, managed_governorates, is_active)
-         VALUES ($1, $2, $3, $4, $5::text[], $6)
-         RETURNING id, name, email, role, managed_governorates, is_active, last_login_at, created_at`,
+        `INSERT INTO admins (name, email, password_hash, role, permissions, managed_governorates, is_active)
+         VALUES ($1, $2, $3, $4, $5::text[], '{}'::text[], $6)
+         RETURNING id, name, email, role, permissions, managed_governorates, is_active, last_login_at, created_at`,
         [
           data.name,
           data.email,
           passwordHash,
           data.role,
-          managedGovs,
+          permissions,
           data.isActive,
         ],
       );
@@ -121,7 +121,7 @@ adminAccountsRouter.post("/", async (req, res, next) => {
         action: "admin.created",
         entityType: "admin",
         entityId: created.id,
-        summary: `أضاف مشرفاً جديداً: ${created.name} (${created.role === "super_admin" ? "Super Admin" : "مشرف مجتمع"})`,
+        summary: `أضاف مشرفاً جديداً: ${created.name} (${created.role === "super_admin" ? "Super Admin" : "مشرف Community"})`,
       });
 
       res.status(201).json({
@@ -185,7 +185,7 @@ adminAccountsRouter.patch("/:id", async (req, res, next) => {
     const target = existingRes.rows[0];
     const targetIsSuper = normalizeAdminRole(target.role) === "super_admin";
     const nextRole =
-      bodyCheck.data.role ?? (targetIsSuper ? "super_admin" : "group_admin");
+      bodyCheck.data.role ?? (targetIsSuper ? "super_admin" : "community_admin");
     const nextActive = bodyCheck.data.isActive ?? target.is_active;
 
     if (target.id === authAdmin.sub && (!nextActive || nextRole !== "super_admin")) {
@@ -228,16 +228,23 @@ adminAccountsRouter.patch("/:id", async (req, res, next) => {
     if (bodyCheck.data.role !== undefined) {
       params.push(bodyCheck.data.role);
       updates.push(`role = $${params.length}`);
+      updates.push(`managed_governorates = '{}'::text[]`);
       if (bodyCheck.data.role === "super_admin") {
-        updates.push(`managed_governorates = '{}'::text[]`);
+        params.push(normalizeAdminPermissions(undefined, "super_admin"));
+        updates.push(`permissions = $${params.length}::text[]`);
+      } else if (targetIsSuper && bodyCheck.data.permissions === undefined) {
+        params.push(normalizeAdminPermissions(undefined, "community_admin"));
+        updates.push(`permissions = $${params.length}::text[]`);
       }
     }
     if (
-      bodyCheck.data.managedGovernorates !== undefined &&
+      bodyCheck.data.permissions !== undefined &&
       nextRole !== "super_admin"
     ) {
-      params.push(bodyCheck.data.managedGovernorates);
-      updates.push(`managed_governorates = $${params.length}::text[]`);
+      params.push(
+        normalizeAdminPermissions(bodyCheck.data.permissions, nextRole),
+      );
+      updates.push(`permissions = $${params.length}::text[]`);
     }
     if (bodyCheck.data.isActive !== undefined) {
       params.push(bodyCheck.data.isActive);
@@ -250,7 +257,7 @@ adminAccountsRouter.patch("/:id", async (req, res, next) => {
         `UPDATE admins
          SET ${updates.join(", ")}
          WHERE id = $${params.length}
-         RETURNING id, name, email, role, managed_governorates, is_active, last_login_at, created_at`,
+         RETURNING id, name, email, role, permissions, managed_governorates, is_active, last_login_at, created_at`,
         params,
       );
 

@@ -4,6 +4,7 @@ import {
 } from "libphonenumber-js/min";
 import { z } from "zod";
 import { GOVERNORATE_CODES } from "./governorates.js";
+import { COMMUNITY_PERMISSIONS } from "./roles.js";
 
 export const PROJECT_STAGES = ["idea", "mvp", "live"] as const;
 export const MEMBER_STATUSES = ["new", "approved", "rejected"] as const;
@@ -464,7 +465,11 @@ export const updateSettingsSchema = z.object({
   autoEmailOnApprove: z.boolean().optional().default(false),
 });
 
-export const ADMIN_ROLES = ["super_admin", "group_admin"] as const;
+export const ADMIN_ROLES = [
+  "super_admin",
+  "community_admin",
+  "group_admin",
+] as const;
 export const TASK_KINDS = ["task", "target"] as const;
 export const TASK_PRIORITIES = ["low", "medium", "high", "urgent"] as const;
 export const TASK_STATUSES = ["todo", "in_progress", "review", "done"] as const;
@@ -522,33 +527,48 @@ export const updateGovernoratesSchema = z.object({
     .max(30),
 });
 
-export const createAdminSchema = z.object({
-  name: z
-    .string({ required_error: "اسم المشرف مطلوب." })
-    .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
-    .refine((v) => v.length >= 2, "الاسم يجب أن يكون حرفين على الأقل.")
-    .refine((v) => v.length <= 80, "الاسم طويل جداً."),
-  email: z
-    .string({ required_error: "البريد الإلكتروني مطلوب." })
-    .transform((v) => stripControlChars(v).trim().toLowerCase())
-    .refine(
-      (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
-      "البريد الإلكتروني غير صحيح.",
-    ),
-  password: z
-    .string({ required_error: "كلمة المرور مطلوبة." })
-    .min(8, "كلمة المرور يجب أن تكون 8 أحرف على الأقل.")
-    .max(100),
-  role: z.enum(ADMIN_ROLES, {
-    errorMap: () => ({ message: "الصلاحية يجب أن تكون super_admin أو group_admin." }),
-  }),
-  managedGovernorates: z
-    .array(z.enum(GOVERNORATE_CODES))
-    .max(30)
-    .optional()
-    .default([]),
-  isActive: z.boolean().optional().default(true),
-});
+export const createAdminSchema = z
+  .object({
+    name: z
+      .string({ required_error: "اسم المشرف مطلوب." })
+      .transform((v) => stripControlChars(v).trim().replace(/\s+/g, " "))
+      .refine((v) => v.length >= 2, "الاسم يجب أن يكون حرفين على الأقل.")
+      .refine((v) => v.length <= 80, "الاسم طويل جداً."),
+    email: z
+      .string({ required_error: "البريد الإلكتروني مطلوب." })
+      .transform((v) => stripControlChars(v).trim().toLowerCase())
+      .refine(
+        (v) => EMAIL_PATTERN.test(v) && v.length <= 120,
+        "البريد الإلكتروني غير صحيح.",
+      ),
+    password: z
+      .string({ required_error: "كلمة المرور مطلوبة." })
+      .min(8, "كلمة المرور يجب أن تكون 8 أحرف على الأقل.")
+      .max(100),
+    role: z
+      .enum(ADMIN_ROLES, {
+        errorMap: () => ({
+          message: "الصلاحية يجب أن تكون super_admin أو community_admin.",
+        }),
+      })
+      .transform((r) =>
+        r === "super_admin" ? ("super_admin" as const) : ("community_admin" as const),
+      ),
+    permissions: z.array(z.enum(COMMUNITY_PERMISSIONS)).max(15).optional(),
+    managedGovernorates: z
+      .array(z.enum(GOVERNORATE_CODES))
+      .max(30)
+      .optional()
+      .default([]),
+    isActive: z.boolean().optional().default(true),
+  })
+  .refine(
+    (data) =>
+      data.role === "super_admin" ||
+      data.permissions === undefined ||
+      data.permissions.length > 0,
+    { message: "اختر صلاحية واحدة على الأقل لمشرف الـ Community." },
+  );
 
 export const updateAdminSchema = z
   .object({
@@ -574,7 +594,13 @@ export const updateAdminSchema = z
         (v) => v === undefined || v === "" || (v.length >= 8 && v.length <= 100),
         "كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.",
       ),
-    role: z.enum(ADMIN_ROLES).optional(),
+    role: z
+      .enum(ADMIN_ROLES)
+      .transform((r) =>
+        r === "super_admin" ? ("super_admin" as const) : ("community_admin" as const),
+      )
+      .optional(),
+    permissions: z.array(z.enum(COMMUNITY_PERMISSIONS)).max(15).optional(),
     managedGovernorates: z.array(z.enum(GOVERNORATE_CODES)).max(30).optional(),
     isActive: z.boolean().optional(),
   })
@@ -584,9 +610,17 @@ export const updateAdminSchema = z
       data.email !== undefined ||
       (data.password !== undefined && data.password !== "") ||
       data.role !== undefined ||
+      data.permissions !== undefined ||
       data.managedGovernorates !== undefined ||
       data.isActive !== undefined,
     { message: "لا توجد بيانات للتحديث." },
+  )
+  .refine(
+    (data) =>
+      data.role === "super_admin" ||
+      data.permissions === undefined ||
+      data.permissions.length > 0,
+    { message: "اختر صلاحية واحدة على الأقل لمشرف الـ Community." },
   );
 
 export const taskQuerySchema = z.object({
