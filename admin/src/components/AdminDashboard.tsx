@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Download, Menu, RefreshCw } from "lucide-react";
@@ -10,7 +10,6 @@ import type {
   AdminUser,
   CommunityMember,
   CommunitySettings,
-  GovernorateGroup,
   MemberSort,
   MemberStatus,
   MembersResponse,
@@ -36,14 +35,6 @@ const TasksTargetsSection = dynamic(
   () =>
     import("@/components/TasksTargetsSection").then(
       (m) => m.TasksTargetsSection,
-    ),
-  { loading: () => <SectionLoadingFallback /> },
-);
-
-const GovernoratesSection = dynamic(
-  () =>
-    import("@/components/GovernoratesSection").then(
-      (m) => m.GovernoratesSection,
     ),
   { loading: () => <SectionLoadingFallback /> },
 );
@@ -84,7 +75,6 @@ const VALID_TABS: AdminTab[] = [
   "overview",
   "members",
   "tasks",
-  "governorates",
   "admins",
   "audit",
   "settings",
@@ -124,16 +114,11 @@ const TAB_HEADER_META: Record<AdminTab, { title: string; subtitle: string }> =
     tasks: {
       title: "إدارة المهام والأهداف",
       subtitle:
-        "توزيع الـ Tasks والـ Targets على مسؤولي الجروبات ومتابعة نسب الإنجاز",
-    },
-    governorates: {
-      title: "إدارة جروبات المحافظات",
-      subtitle:
-        "روابط الدعوة، وصف الجروب، القوانين، ورسائل الترحيب المخصصة لكل محافظة",
+        "توزيع الـ Tasks والـ Targets على المشرفين ومتابعة نسب الإنجاز",
     },
     admins: {
       title: "إدارة حسابات الإدارة والصلاحيات",
-      subtitle: "إنشاء وتعيين حسابات Super Admin وGroup Admin والمحافظات المسندة",
+      subtitle: "إنشاء وتعيين حسابات Super Admin ومشرفي المجتمع",
     },
     audit: {
       title: "سجل النشاط والمراجعة",
@@ -141,7 +126,8 @@ const TAB_HEADER_META: Record<AdminTab, { title: string; subtitle: string }> =
     },
     settings: {
       title: "إعدادات المجتمع والانضمام",
-      subtitle: "التحكم في فتح التسجيل، الإيميل التجريبي، وقوالب الترحيب",
+      subtitle:
+        "التحكم في فتح التسجيل، رابط الـ Community، الإيميل التجريبي، وقوالب الترحيب",
     },
   };
 
@@ -149,13 +135,11 @@ export function AdminDashboard({
   admin,
   initialMembersData,
   initialSettings,
-  initialGovernorates,
   initialQueryKey,
 }: {
   admin: AdminUser;
   initialMembersData?: MembersResponse | null;
   initialSettings?: CommunitySettings | null;
-  initialGovernorates?: GovernorateGroup[];
   initialQueryKey?: string;
 }) {
   const router = useRouter();
@@ -187,7 +171,6 @@ export function AdminDashboard({
     VALID_SORTS,
     "newest",
   );
-  const initialGovernorate = searchParams.get("governorate")?.trim() || "all";
   const initialSearch = searchParams.get("search") ?? "";
   const rawPage = Number(searchParams.get("page") || "1");
   const initialPage =
@@ -202,8 +185,6 @@ export function AdminDashboard({
     useState<"all" | ProjectStage>(initialStage);
   const [statusFilter, setStatusFilter] =
     useState<"all" | MemberStatus>(initialStatus);
-  const [governorateFilter, setGovernorateFilter] =
-    useState<string>(initialGovernorate);
   const [sortOrder, setSortOrder] = useState<MemberSort>(initialSort);
   const [page, setPage] = useState(initialPage);
 
@@ -213,19 +194,11 @@ export function AdminDashboard({
   const [settings, setSettings] = useState<CommunitySettings | null>(
     initialSettings ?? null,
   );
-  const [governorates, setGovernorates] = useState<GovernorateGroup[]>(
-    initialGovernorates ?? [],
-  );
   const [reloadKey, setReloadKey] = useState(0);
   const [resolvedKey, setResolvedKey] = useState(initialQueryKey ?? "");
   const [error, setError] = useState<string | null>(null);
 
-  const hasInitialConfigRef = useRef(
-    Boolean(
-      initialSettings ||
-        (initialGovernorates && initialGovernorates.length > 0),
-    ),
-  );
+  const hasInitialConfigRef = useRef(Boolean(initialSettings));
   const lastFetchedReloadKeyRef = useRef(0);
   const hasSummaryRef = useRef(Boolean(initialMembersData?.summary));
 
@@ -241,7 +214,7 @@ export function AdminDashboard({
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
-  const queryKey = `${page}:${stageFilter}:${statusFilter}:${governorateFilter}:${sortOrder}:${debouncedSearch}:${reloadKey}`;
+  const queryKey = `${page}:${stageFilter}:${statusFilter}:${sortOrder}:${debouncedSearch}:${reloadKey}`;
   const isLoading = resolvedKey !== queryKey;
 
   const syncUrl = useCallback(
@@ -249,7 +222,6 @@ export function AdminDashboard({
       tab?: AdminTab;
       stage?: "all" | ProjectStage;
       status?: "all" | MemberStatus;
-      governorate?: string;
       sort?: MemberSort;
       search?: string;
       page?: number;
@@ -259,7 +231,6 @@ export function AdminDashboard({
         tab: overrides?.tab ?? activeTab,
         stage: overrides?.stage ?? stageFilter,
         status: overrides?.status ?? statusFilter,
-        governorate: overrides?.governorate ?? governorateFilter,
         sort: overrides?.sort ?? sortOrder,
         search: (overrides?.search ?? debouncedSearch).trim(),
         page: overrides?.page ?? page,
@@ -269,9 +240,6 @@ export function AdminDashboard({
       if (next.tab !== "overview") params.set("tab", next.tab);
       if (next.stage !== "all") params.set("stage", next.stage);
       if (next.status !== "all") params.set("status", next.status);
-      if (next.governorate !== "all") {
-        params.set("governorate", next.governorate);
-      }
       if (next.sort !== "newest") params.set("sort", next.sort);
       if (next.search) params.set("search", next.search);
       if (next.page > 1) params.set("page", String(next.page));
@@ -285,7 +253,6 @@ export function AdminDashboard({
     [
       activeTab,
       debouncedSearch,
-      governorateFilter,
       page,
       sortOrder,
       stageFilter,
@@ -320,7 +287,6 @@ export function AdminDashboard({
           limit: "20",
           stage: stageFilter,
           status: statusFilter,
-          governorate: governorateFilter,
           sort: sortOrder,
           includeSummary: needsSummary ? "true" : "false",
         });
@@ -377,7 +343,6 @@ export function AdminDashboard({
     page,
     stageFilter,
     statusFilter,
-    governorateFilter,
     sortOrder,
     debouncedSearch,
     reloadKey,
@@ -395,10 +360,7 @@ export function AdminDashboard({
 
     async function fetchAdminConfig() {
       try {
-        const [settingsRes, govRes] = await Promise.all([
-          fetch("/api/settings", { cache: "no-store" }),
-          fetch("/api/governorates", { cache: "no-store" }),
-        ]);
+        const settingsRes = await fetch("/api/settings", { cache: "no-store" });
 
         if (settingsRes.ok) {
           const settingsJson = (await settingsRes.json()) as {
@@ -407,16 +369,6 @@ export function AdminDashboard({
           };
           if (!cancelled && settingsJson.ok && settingsJson.settings) {
             setSettings(settingsJson.settings);
-          }
-        }
-
-        if (govRes.ok) {
-          const govJson = (await govRes.json()) as {
-            ok?: boolean;
-            governorates?: GovernorateGroup[];
-          };
-          if (!cancelled && govJson.ok && Array.isArray(govJson.governorates)) {
-            setGovernorates(govJson.governorates);
           }
         }
 
@@ -567,7 +519,6 @@ export function AdminDashboard({
       const params = new URLSearchParams({
         stage: stageFilter,
         status: statusFilter,
-        governorate: governorateFilter,
         sort: sortOrder,
       });
       if (debouncedSearch) {
@@ -608,19 +559,6 @@ export function AdminDashboard({
   const summary = data?.summary;
   const members = data?.members ?? [];
   const pagination = data?.pagination;
-  const linkedGovernoratesBadge = useMemo(() => {
-    if (governorates.length === 0) return undefined;
-    const linked = governorates.filter(
-      (g) => Boolean(g.inviteUrl.trim()) && g.isActive,
-    ).length;
-    return `${linked}/${governorates.length}`;
-  }, [governorates]);
-
-  const scopedGovSummary = useMemo(() => {
-    if (isSuper) return null;
-    if (governorates.length === 0) return "بدون محافظات مسندة";
-    return governorates.map((g) => g.nameAr).join("، ");
-  }, [governorates, isSuper]);
 
   return (
     <div className="flex min-h-screen bg-[#000B27] text-white">
@@ -630,7 +568,6 @@ export function AdminDashboard({
           admin={admin}
           activeTab={activeTab}
           newMembersCount={summary?.newCount}
-          linkedGovernoratesBadge={linkedGovernoratesBadge}
           isLoggingOut={isLoggingOut}
           onSelectTab={selectTab}
           onOpenChangePassword={() => setShowChangePassword(true)}
@@ -646,7 +583,6 @@ export function AdminDashboard({
               admin={admin}
               activeTab={activeTab}
               newMembersCount={summary?.newCount}
-              linkedGovernoratesBadge={linkedGovernoratesBadge}
               isLoggingOut={isLoggingOut}
               onSelectTab={selectTab}
               onOpenChangePassword={() => setShowChangePassword(true)}
@@ -681,9 +617,7 @@ export function AdminDashboard({
                   {TAB_HEADER_META[activeTab].title}
                 </h1>
                 <p className="hidden text-xs text-slate-400 sm:block">
-                  {scopedGovSummary
-                    ? `نطاق إدارتك: ${scopedGovSummary}`
-                    : TAB_HEADER_META[activeTab].subtitle}
+                  {TAB_HEADER_META[activeTab].subtitle}
                 </p>
               </div>
             </div>
@@ -753,26 +687,11 @@ export function AdminDashboard({
             <OverviewSection
               summary={summary}
               recentMembers={members}
-              governorates={governorates}
               onOpenMembersFilter={(nextStatus) => {
                 setStatusFilter(nextStatus);
                 setPage(1);
                 setActiveTab("members");
                 syncUrl({ tab: "members", status: nextStatus, page: 1 });
-              }}
-              onOpenMembersGovernorate={(govCode) => {
-                setGovernorateFilter(govCode);
-                setStatusFilter("all");
-                setStageFilter("all");
-                setPage(1);
-                setActiveTab("members");
-                syncUrl({
-                  tab: "members",
-                  governorate: govCode,
-                  status: "all",
-                  stage: "all",
-                  page: 1,
-                });
               }}
               onSelectMember={(member) => setDrawerMember(member)}
               onQuickApprove={(memberId) =>
@@ -783,7 +702,6 @@ export function AdminDashboard({
 
           {activeTab === "members" && (
             <MembersSection
-              isSuperAdmin={isSuper}
               members={members}
               pagination={pagination}
               isLoading={isLoading}
@@ -791,9 +709,7 @@ export function AdminDashboard({
               searchInput={searchInput}
               stageFilter={stageFilter}
               statusFilter={statusFilter}
-              governorateFilter={governorateFilter}
               sortOrder={sortOrder}
-              governorates={governorates}
               settings={settings}
               selectedIds={selectedIds}
               updatingId={updatingId}
@@ -810,11 +726,6 @@ export function AdminDashboard({
                 setPage(1);
                 syncUrl({ status: val, page: 1 });
               }}
-              onGovernorateChange={(val) => {
-                setGovernorateFilter(val);
-                setPage(1);
-                syncUrl({ governorate: val, page: 1 });
-              }}
               onSortChange={(val) => {
                 setSortOrder(val);
                 setPage(1);
@@ -825,13 +736,11 @@ export function AdminDashboard({
                 setDebouncedSearch("");
                 setStageFilter("all");
                 setStatusFilter("all");
-                setGovernorateFilter("all");
                 setPage(1);
                 syncUrl({
                   search: "",
                   stage: "all",
                   status: "all",
-                  governorate: "all",
                   page: 1,
                 });
               }}
@@ -867,46 +776,13 @@ export function AdminDashboard({
             />
           )}
 
-          {activeTab === "tasks" && (
-            <TasksTargetsSection
-              admin={admin}
-              governorates={governorates}
-            />
-          )}
-
-          {activeTab === "governorates" && (
-            <GovernoratesSection
-              key={governorates.length > 0 ? "gov-loaded" : "gov-loading"}
-              admin={admin}
-              governorates={governorates}
-              onGovernoratesUpdated={(next) => setGovernorates(next)}
-              onFilterMembersByGovernorate={(govCode) => {
-                setGovernorateFilter(govCode);
-                setStatusFilter("all");
-                setStageFilter("all");
-                setPage(1);
-                setActiveTab("members");
-                syncUrl({
-                  tab: "members",
-                  governorate: govCode,
-                  status: "all",
-                  stage: "all",
-                  page: 1,
-                });
-              }}
-            />
-          )}
+          {activeTab === "tasks" && <TasksTargetsSection admin={admin} />}
 
           {isSuper && activeTab === "admins" && (
-            <AdminAccountsSection
-              currentAdmin={admin}
-              governorates={governorates}
-            />
+            <AdminAccountsSection currentAdmin={admin} />
           )}
 
-          {isSuper && activeTab === "audit" && (
-            <AuditLogsSection governorates={governorates} />
-          )}
+          {isSuper && activeTab === "audit" && <AuditLogsSection />}
 
           {isSuper && activeTab === "settings" && (
             <SettingsSection
@@ -923,9 +799,7 @@ export function AdminDashboard({
         <MemberDetailDrawer
           key={drawerMember.id}
           member={drawerMember}
-          isSuperAdmin={isSuper}
           settings={settings}
-          governorates={governorates}
           onClose={() => setDrawerMember(null)}
           onUpdated={(updated) => {
             setDrawerMember(updated);
@@ -937,8 +811,6 @@ export function AdminDashboard({
 
       {showAddMember && (
         <AddMemberModal
-          isSuperAdmin={isSuper}
-          governorates={governorates}
           onClose={() => setShowAddMember(false)}
           onCreated={() => {
             setShowAddMember(false);

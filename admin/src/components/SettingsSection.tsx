@@ -187,7 +187,7 @@ export function SettingsSection({
               htmlFor="communityPlatform"
               className="mb-2 block text-xs font-medium text-slate-200"
             >
-              منصة الجروب
+              منصة الـ Community
             </label>
             <select
               id="communityPlatform"
@@ -207,7 +207,7 @@ export function SettingsSection({
               htmlFor="communityInviteUrl"
               className="mb-2 block text-xs font-medium text-slate-200"
             >
-              الرابط العام الافتراضي لجروب المجتمع
+              رابط الدعوة المباشر للـ Community
             </label>
             <input
               id="communityInviteUrl"
@@ -252,7 +252,7 @@ export function SettingsSection({
             <p className="text-xs leading-6 whitespace-pre-line text-slate-200">
               {previewText || "اكتب نص الترحيب لمعاينته هنا..."}
               {previewInvite
-                ? `\nرابط الانضمام لجروب المجتمع: ${previewInvite}`
+                ? `\nرابط الانضمام للـ Community: ${previewInvite}`
                 : ""}
             </p>
           </div>
@@ -271,8 +271,8 @@ export function SettingsSection({
                   إشعارات البريد الإلكتروني لطلبات الانضمام
                 </p>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  استلام إيميل فوري بتفاصيل العضو والمحافظة ورابط واتساب عند
-                  تسجيل أي عضو جديد.
+                  استلام إيميل فوري بتفاصيل العضو ورابط واتساب عند تسجيل أي عضو
+                  جديد.
                 </p>
               </div>
             </div>

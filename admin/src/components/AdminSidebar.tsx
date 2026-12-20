@@ -7,7 +7,6 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
-  MapPin,
   Settings,
   UserCog,
   Users,
@@ -20,7 +19,6 @@ export type AdminTab =
   | "overview"
   | "members"
   | "tasks"
-  | "governorates"
   | "admins"
   | "audit"
   | "settings";
@@ -29,7 +27,7 @@ interface NavItem {
   id: AdminTab;
   label: string;
   icon: typeof LayoutDashboard;
-  badge?: string | number;
+  badge?: number;
   superAdminOnly?: boolean;
 }
 
@@ -37,7 +35,6 @@ export function AdminSidebar({
   admin,
   activeTab,
   newMembersCount,
-  linkedGovernoratesBadge,
   isLoggingOut,
   onSelectTab,
   onOpenChangePassword,
@@ -47,7 +44,6 @@ export function AdminSidebar({
   admin: AdminUser;
   activeTab: AdminTab;
   newMembersCount?: number;
-  linkedGovernoratesBadge?: string;
   isLoggingOut: boolean;
   onSelectTab: (tab: AdminTab) => void;
   onOpenChangePassword: () => void;
@@ -60,7 +56,7 @@ export function AdminSidebar({
     { id: "overview", label: "نظرة عامة وتقارير", icon: LayoutDashboard },
     {
       id: "members",
-      label: isSuper ? "إدارة الأعضاء" : "أعضاء جروباتي",
+      label: "إدارة الأعضاء",
       icon: Users,
       badge: newMembersCount,
     },
@@ -68,12 +64,6 @@ export function AdminSidebar({
       id: "tasks",
       label: isSuper ? "المهام والأهداف" : "مهامي وأهدافي",
       icon: ClipboardList,
-    },
-    {
-      id: "governorates",
-      label: isSuper ? "جروبات المحافظات" : "إعدادات جروباتي",
-      icon: MapPin,
-      badge: linkedGovernoratesBadge,
     },
     {
       id: "admins",
@@ -111,7 +101,7 @@ export function AdminSidebar({
               className="h-9 w-auto object-contain"
             />
             <p className="mt-1.5 text-[11px] font-medium text-slate-400">
-              {isSuper ? "بوابة السوبر أدمن" : "لوحة إدارة الجروب والمهام"}
+              {isSuper ? "بوابة السوبر أدمن" : "لوحة المشرف والمهام"}
             </p>
           </div>
           {onCloseMobile && (

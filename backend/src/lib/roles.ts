@@ -25,15 +25,20 @@ export function canAccessGovernorate(
   admin: Pick<ScopedAdminIdentity, "role" | "managedGovernorates">,
   governorateCode: string,
 ): boolean {
-  if (isSuperAdmin(admin)) {
+  if (
+    isSuperAdmin(admin) ||
+    admin.managedGovernorates.length === 0 ||
+    governorateCode === "unspecified"
+  ) {
     return true;
   }
   return admin.managedGovernorates.includes(governorateCode);
 }
 
 /**
- * Resolves the effective SQL governorate scope for a request.
- * Group admins can only query their assigned governorates (and receive empty scope if unassigned).
+ * Resolves the effective SQL scope for a request.
+ * Unassigned Community moderators (empty managedGovernorates) manage all Community members;
+ * legacy scoped moderators still retain access to general ('unspecified') Community members.
  */
 export function resolveScopedGovernorateFilter(
   admin: Pick<ScopedAdminIdentity, "role" | "managedGovernorates">,
@@ -43,17 +48,16 @@ export function resolveScopedGovernorateFilter(
   | { allowed: true; mode: "single"; code: string }
   | { allowed: true; mode: "list"; codes: string[] }
   | { allowed: false } {
-  if (isSuperAdmin(admin)) {
+  if (isSuperAdmin(admin) || admin.managedGovernorates.length === 0) {
     if (requestedGovernorate === "all") {
       return { allowed: true, mode: "all" };
     }
     return { allowed: true, mode: "single", code: requestedGovernorate };
   }
 
-  const assigned = admin.managedGovernorates;
-  if (assigned.length === 0) {
-    return { allowed: true, mode: "list", codes: [] };
-  }
+  const assigned = Array.from(
+    new Set(["unspecified", ...admin.managedGovernorates]),
+  );
 
   if (requestedGovernorate === "all") {
     return { allowed: true, mode: "list", codes: assigned };

@@ -1,12 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
   FileText,
   Loader2,
-  MapPin,
   MessageCircle,
   RotateCcw,
   Search,
@@ -18,21 +16,14 @@ import {
   buildPersonalizedWhatsAppUrl,
   type CommunityMember,
   type CommunitySettings,
-  type GovernorateGroup,
   type MemberSort,
   type MemberStatus,
   type MembersResponse,
   type ProjectStage,
 } from "@/lib/backend";
-import {
-  formatArabicDate,
-  GOVERNORATE_FALLBACK_LIST,
-  STAGE_LABELS,
-  STATUS_META,
-} from "@/lib/constants";
+import { formatArabicDate, STAGE_LABELS, STATUS_META } from "@/lib/constants";
 
 export function MembersSection({
-  isSuperAdmin = true,
   members,
   pagination,
   isLoading,
@@ -40,9 +31,7 @@ export function MembersSection({
   searchInput,
   stageFilter,
   statusFilter,
-  governorateFilter,
   sortOrder,
-  governorates,
   settings,
   selectedIds,
   updatingId,
@@ -51,7 +40,6 @@ export function MembersSection({
   onSearchChange,
   onStageChange,
   onStatusChange,
-  onGovernorateChange,
   onSortChange,
   onResetFilters,
   onOpenAddMember,
@@ -65,7 +53,6 @@ export function MembersSection({
   onClearSelection,
   onPageChange,
 }: {
-  isSuperAdmin?: boolean;
   members: CommunityMember[];
   pagination: MembersResponse["pagination"] | undefined;
   isLoading: boolean;
@@ -73,9 +60,7 @@ export function MembersSection({
   searchInput: string;
   stageFilter: "all" | ProjectStage;
   statusFilter: "all" | MemberStatus;
-  governorateFilter: string;
   sortOrder: MemberSort;
-  governorates: GovernorateGroup[];
   settings: CommunitySettings | null;
   selectedIds: string[];
   updatingId: string | null;
@@ -84,7 +69,6 @@ export function MembersSection({
   onSearchChange: (value: string) => void;
   onStageChange: (value: "all" | ProjectStage) => void;
   onStatusChange: (value: "all" | MemberStatus) => void;
-  onGovernorateChange: (value: string) => void;
   onSortChange: (value: MemberSort) => void;
   onResetFilters: () => void;
   onOpenAddMember: () => void;
@@ -103,24 +87,7 @@ export function MembersSection({
   const hasActiveFilters =
     Boolean(searchInput.trim()) ||
     stageFilter !== "all" ||
-    statusFilter !== "all" ||
-    governorateFilter !== "all";
-
-  const governorateSelectOptions = useMemo(
-    () =>
-      governorates.length > 0
-        ? governorates.map((g) => ({
-            code: g.code,
-            label: `${g.nameAr} (${g.membersCount})`,
-          }))
-        : isSuperAdmin
-          ? GOVERNORATE_FALLBACK_LIST.map((g) => ({
-              code: g.code,
-              label: g.nameAr,
-            }))
-          : [],
-    [governorates, isSuperAdmin],
-  );
+    statusFilter !== "all";
 
   return (
     <>
@@ -179,23 +146,6 @@ export function MembersSection({
               <option value="new">جديد</option>
               <option value="approved">مقبول</option>
               <option value="rejected">مرفوض</option>
-            </select>
-
-            <select
-              aria-label="فلترة حسب المحافظة"
-              value={governorateFilter}
-              onChange={(event) => onGovernorateChange(event.target.value)}
-              className="rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none sm:text-sm"
-            >
-              <option value="all">
-                {isSuperAdmin ? "كل المحافظات" : "كل جروباتي"}
-              </option>
-              {isSuperAdmin && <option value="unspecified">غير محدد</option>}
-              {governorateSelectOptions.map((opt) => (
-                <option key={opt.code} value={opt.code}>
-                  {opt.label}
-                </option>
-              ))}
             </select>
 
             <div className="flex items-center gap-2">
@@ -338,7 +288,6 @@ export function MembersSection({
                     </th>
                     <th className="px-4 py-3.5 font-medium">العضو والمشروع</th>
                     <th className="px-4 py-3.5 font-medium">التواصل</th>
-                    <th className="px-4 py-3.5 font-medium">المحافظة</th>
                     <th className="px-4 py-3.5 font-medium">المرحلة</th>
                     <th className="px-4 py-3.5 font-medium">الحالة</th>
                     <th className="px-4 py-3.5 font-medium">التاريخ</th>
@@ -353,7 +302,6 @@ export function MembersSection({
                     const waUrl = buildPersonalizedWhatsAppUrl(
                       member,
                       settings,
-                      governorates,
                     );
 
                     return (
@@ -434,19 +382,6 @@ export function MembersSection({
                         </td>
 
                         <td className="px-4 py-4 align-top">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onGovernorateChange(member.governorate)
-                            }
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#FDC903]/25 bg-[#FDC903]/[0.08] px-2.5 py-1 text-xs font-medium text-[#FFD93D] transition-colors hover:border-[#FDC903]/50"
-                          >
-                            <MapPin className="h-3 w-3" aria-hidden="true" />
-                            <span>{member.governorateName}</span>
-                          </button>
-                        </td>
-
-                        <td className="px-4 py-4 align-top">
                           <span className="inline-flex rounded-lg border border-white/12 bg-[#020D2B] px-2.5 py-1 text-xs text-slate-200">
                             {STAGE_LABELS[member.stage]}
                           </span>
@@ -516,11 +451,7 @@ export function MembersSection({
                 const isBusy = updatingId === member.id;
                 const isChecked = selectedIds.includes(member.id);
                 const statusInfo = STATUS_META[member.status];
-                const waUrl = buildPersonalizedWhatsAppUrl(
-                  member,
-                  settings,
-                  governorates,
-                );
+                const waUrl = buildPersonalizedWhatsAppUrl(member, settings);
 
                 return (
                   <article key={member.id} className="space-y-3 p-4">
@@ -542,7 +473,6 @@ export function MembersSection({
                             {member.fullName}
                           </button>
                           <p className="mt-0.5 text-xs text-slate-400">
-                            {member.governorateName} •{" "}
                             {STAGE_LABELS[member.stage]}
                           </p>
                         </div>

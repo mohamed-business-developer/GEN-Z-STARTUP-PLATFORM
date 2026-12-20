@@ -6,7 +6,6 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
-  MapPin,
   Percent,
   Rocket,
   Users,
@@ -14,7 +13,6 @@ import {
 } from "lucide-react";
 import type {
   CommunityMember,
-  GovernorateGroup,
   MemberStatus,
   MembersSummary,
 } from "@/lib/backend";
@@ -29,17 +27,13 @@ function formatShortDayLabel(isoDate: string): string {
 export function OverviewSection({
   summary,
   recentMembers,
-  governorates,
   onOpenMembersFilter,
-  onOpenMembersGovernorate,
   onSelectMember,
   onQuickApprove,
 }: {
   summary: MembersSummary | undefined;
   recentMembers: CommunityMember[];
-  governorates?: GovernorateGroup[];
   onOpenMembersFilter: (status: "all" | MemberStatus) => void;
-  onOpenMembersGovernorate?: (govCode: string) => void;
   onSelectMember: (member: CommunityMember) => void;
   onQuickApprove: (memberId: string) => void;
 }) {
@@ -54,13 +48,6 @@ export function OverviewSection({
   const dailyTrend = summary?.dailyRegistrations ?? [];
   const maxDailyCount = Math.max(1, ...dailyTrend.map((d) => d.count));
   const last14DaysTotal = dailyTrend.reduce((acc, d) => acc + d.count, 0);
-
-  const govLinkedMap = new Map(
-    (governorates ?? []).map((g) => [
-      g.code,
-      g.isActive && g.inviteUrl.trim().length > 0,
-    ]),
-  );
 
   const ideaCount = summary?.byStage.idea ?? 0;
   const mvpCount = summary?.byStage.mvp ?? 0;
@@ -336,8 +323,7 @@ export function OverviewSection({
                         {member.fullName}
                       </p>
                       <p className="mt-0.5 truncate text-xs text-slate-400">
-                        {member.governorateName} • {STAGE_LABELS[member.stage]}{" "}
-                        •{" "}
+                        {STAGE_LABELS[member.stage]} •{" "}
                         <span dir="ltr" className="font-latin">
                           {member.whatsapp}
                         </span>
@@ -367,75 +353,6 @@ export function OverviewSection({
           )}
         </section>
       </div>
-
-      {/* Governorate Distribution */}
-      <section className="rounded-2xl border border-white/[0.08] bg-[#04143D]/70 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <MapPin className="h-4 w-4 text-[#FDC903]" aria-hidden="true" />
-            <h2 className="text-sm font-bold text-white">
-              توزيع الأعضاء حسب المحافظات
-            </h2>
-          </div>
-          <span className="text-xs text-slate-400">
-            حالة ربط الجروبات وأكثر المحافظات تسجيلاً
-          </span>
-        </div>
-
-        {(summary?.byGovernorate ?? []).length === 0 ? (
-          <p className="mt-4 text-xs text-slate-400">
-            لا توجد بيانات محافظات كافية للعرض حتى الآن.
-          </p>
-        ) : (
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {(summary?.byGovernorate ?? []).map((item) => {
-              const pct =
-                total > 0 ? Math.round((item.count / total) * 100) : 0;
-              const isKnownGov = item.code !== "unspecified";
-              const isLinked = isKnownGov ? govLinkedMap.get(item.code) : undefined;
-              return (
-                <button
-                  key={item.code}
-                  type="button"
-                  onClick={() => onOpenMembersGovernorate?.(item.code)}
-                  className="group cursor-pointer rounded-xl border border-white/[0.07] bg-[#020D2B]/75 p-3 text-right transition-all hover:border-[#FDC903]/40 hover:bg-[#020D2B]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-white group-hover:text-[#FDC903]">
-                      {item.nameAr}
-                    </span>
-                    <span className="font-latin text-xs font-bold text-[#FDC903]">
-                      {item.count}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-l from-[#FDC903] to-sky-400 transition-all"
-                      style={{ width: `${Math.max(8, pct)}%` }}
-                    />
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between gap-1.5">
-                    <p className="font-latin text-[10px] text-slate-400">
-                      {pct}% من المسجلين
-                    </p>
-                    {isKnownGov && isLinked !== undefined && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                          isLinked
-                            ? "bg-emerald-500/15 text-emerald-300"
-                            : "bg-amber-500/15 text-amber-300"
-                        }`}
-                      >
-                        {isLinked ? "جروب مفعّل" : "بدون جروب"}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
     </div>
   );
 }

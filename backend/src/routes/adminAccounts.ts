@@ -119,7 +119,7 @@ adminAccountsRouter.post("/", async (req, res, next) => {
         action: "admin.created",
         entityType: "admin",
         entityId: created.id,
-        summary: `أضاف مشرفاً جديداً: ${created.name} (${created.role === "super_admin" ? "Super Admin" : "Group Admin"})`,
+        summary: `أضاف مشرفاً جديداً: ${created.name} (${created.role === "super_admin" ? "Super Admin" : "مشرف مجتمع"})`,
       });
 
       res.status(201).json({

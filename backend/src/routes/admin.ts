@@ -1,9 +1,5 @@
 import { Router } from "express";
 import { logAdminAction } from "../db/audit.js";
-import {
-  getGovernorateGroupsWithCounts,
-  updateGovernorateGroups,
-} from "../db/governorates.js";
 import { getPool } from "../db/pool.js";
 import {
   type CommunitySettings,
@@ -26,7 +22,6 @@ import {
   type MemberSort,
   memberQuerySchema,
   testEmailSchema,
-  updateGovernoratesSchema,
   updateMemberSchema,
   updateSettingsSchema,
   updateStatusSchema,
@@ -258,7 +253,6 @@ async function queryMembersDashboardPayload(
     rowsResult,
     filteredCountResult,
     summaryResult,
-    governorateBreakdownResult,
     recentMembersResult,
     dailyTrendResult,
   ] = await Promise.all([
@@ -285,18 +279,6 @@ async function queryMembersDashboardPayload(
          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::text AS last_7_days
        FROM members
        ${effectiveSummaryWhere}`,
-      summaryParams,
-    ),
-    pool.query<{
-      governorate: string;
-      count: string;
-    }>(
-      `SELECT governorate, COUNT(*)::text AS count
-       FROM members
-       ${effectiveSummaryWhere}
-       GROUP BY governorate
-       ORDER BY COUNT(*) DESC, governorate ASC
-       LIMIT 12`,
       summaryParams,
     ),
     pool.query<MemberRow>(
@@ -358,11 +340,6 @@ async function queryMembersDashboardPayload(
         mvp: Number(stats?.mvp_count ?? 0),
         live: Number(stats?.live_count ?? 0),
       },
-      byGovernorate: governorateBreakdownResult.rows.map((item) => ({
-        code: item.governorate,
-        nameAr: getGovernorateNameAr(item.governorate),
-        count: Number(item.count ?? 0),
-      })),
       recentMembers: recentMembersResult.rows.map(serializeMember),
       dailyRegistrations: dailyTrendResult.rows.map((item) => ({
         date: item.date,
@@ -389,10 +366,6 @@ adminRouter.get("/bootstrap", async (req, res, next) => {
       return;
     }
 
-    const allowedGovCodes = isSuperAdmin(authAdmin)
-      ? null
-      : authAdmin.managedGovernorates;
-
     const safeBootstrapGov =
       !isSuperAdmin(authAdmin) &&
       parsed.data.governorate !== "all" &&
@@ -400,20 +373,19 @@ adminRouter.get("/bootstrap", async (req, res, next) => {
         ? "all"
         : parsed.data.governorate;
 
-    const [membersData, rawSettings, governorates] = await Promise.all([
+    const [membersData, rawSettings] = await Promise.all([
       queryMembersDashboardPayload(authAdmin, {
         ...parsed.data,
         governorate: safeBootstrapGov,
         includeSummary: true,
       }),
       getCommunitySettings(),
-      getGovernorateGroupsWithCounts(allowedGovCodes),
     ]);
 
     if (!membersData) {
       res.status(403).json({
         ok: false,
-        message: "ليس لديك صلاحية لعرض بيانات هذه المحافظة.",
+        message: "ليس لديك صلاحية لعرض هذه البيانات.",
       });
       return;
     }
@@ -429,7 +401,7 @@ adminRouter.get("/bootstrap", async (req, res, next) => {
       },
       membersData,
       settings: sanitizeSettingsForRole(rawSettings, authAdmin),
-      governorates,
+      governorates: [],
     });
   } catch (error) {
     next(error);
@@ -581,7 +553,10 @@ adminRouter.post("/members", async (req, res, next) => {
         entityType: "member",
         entityId: member.id,
         governorateCode: member.governorate,
-        summary: `أضاف العضو ${member.fullName} (${member.governorateName})`,
+        summary:
+          member.governorate === "unspecified"
+            ? `أضاف العضو ${member.fullName}`
+            : `أضاف العضو ${member.fullName} (${member.governorateName})`,
       });
 
       res.status(201).json({
@@ -842,7 +817,9 @@ adminRouter.post("/members/bulk-status", async (req, res, next) => {
       return;
     }
 
-    const result = isSuperAdmin(authAdmin)
+    const hasGovScope =
+      !isSuperAdmin(authAdmin) && authAdmin.managedGovernorates.length > 0;
+    const result = !hasGovScope
       ? await getPool().query(
           `UPDATE members
            SET status = $1, updated_at = NOW()
@@ -853,7 +830,11 @@ adminRouter.post("/members/bulk-status", async (req, res, next) => {
           `UPDATE members
            SET status = $1, updated_at = NOW()
            WHERE id = ANY($2::uuid[]) AND governorate = ANY($3::text[])`,
-          [parsed.data.status, parsed.data.ids, authAdmin.managedGovernorates],
+          [
+            parsed.data.status,
+            parsed.data.ids,
+            ["unspecified", ...authAdmin.managedGovernorates],
+          ],
         );
 
     const updatedCount = result.rowCount ?? 0;
@@ -887,14 +868,19 @@ adminRouter.post("/members/bulk-delete", async (req, res, next) => {
       return;
     }
 
-    const result = isSuperAdmin(authAdmin)
+    const hasGovScope =
+      !isSuperAdmin(authAdmin) && authAdmin.managedGovernorates.length > 0;
+    const result = !hasGovScope
       ? await getPool().query(`DELETE FROM members WHERE id = ANY($1::uuid[])`, [
           parsed.data.ids,
         ])
       : await getPool().query(
           `DELETE FROM members
            WHERE id = ANY($1::uuid[]) AND governorate = ANY($2::text[])`,
-          [parsed.data.ids, authAdmin.managedGovernorates],
+          [
+            parsed.data.ids,
+            ["unspecified", ...authAdmin.managedGovernorates],
+          ],
         );
 
     const deletedCount = result.rowCount ?? 0;
@@ -1046,89 +1032,6 @@ adminRouter.post(
     }
   },
 );
-
-adminRouter.get("/governorates", async (_req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const allowedCodes = isSuperAdmin(authAdmin)
-      ? null
-      : authAdmin.managedGovernorates;
-    const governorates = await getGovernorateGroupsWithCounts(allowedCodes);
-    res.json({ ok: true, governorates });
-  } catch (error) {
-    next(error);
-  }
-});
-
-adminRouter.put("/governorates", async (req, res, next) => {
-  try {
-    const authAdmin = getAuthAdmin(res);
-    if (!authAdmin) {
-      res.status(401).json({ ok: false, message: "غير مصرح لك." });
-      return;
-    }
-
-    const parsed = updateGovernoratesSchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        ok: false,
-        message:
-          parsed.error.issues[0]?.message ?? "بيانات المحافظات غير صالحة.",
-      });
-      return;
-    }
-
-    if (!isSuperAdmin(authAdmin)) {
-      const unauthorized = parsed.data.governorates.some(
-        (g) => !canAccessGovernorate(authAdmin, g.code),
-      );
-      if (unauthorized) {
-        res.status(403).json({
-          ok: false,
-          message: "لا يمكنك تعديل محافظات خارج نطاق إدارتك.",
-        });
-        return;
-      }
-    }
-
-    const allowedCodes = isSuperAdmin(authAdmin)
-      ? null
-      : authAdmin.managedGovernorates;
-    const governorates = await updateGovernorateGroups(
-      parsed.data.governorates,
-      allowedCodes,
-    );
-
-    const updatedNames = parsed.data.governorates
-      .slice(0, 3)
-      .map((g) => getGovernorateNameAr(g.code))
-      .join("، ");
-    const suffix =
-      parsed.data.governorates.length > 3
-        ? ` (+${parsed.data.governorates.length - 3} أخرى)`
-        : "";
-
-    void logAdminAction({
-      actor: authAdmin,
-      action: "governorate.updated",
-      entityType: "governorate",
-      governorateCode:
-        parsed.data.governorates.length === 1
-          ? parsed.data.governorates[0].code
-          : "",
-      summary: `حدّث إعدادات وروابط جروبات المحافظات: ${updatedNames}${suffix}`,
-    });
-
-    res.json({ ok: true, governorates });
-  } catch (error) {
-    next(error);
-  }
-});
 
 adminRouter.get("/audit-logs", requireSuperAdmin, async (req, res, next) => {
   try {

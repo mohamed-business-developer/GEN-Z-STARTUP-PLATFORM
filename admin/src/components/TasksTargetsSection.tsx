@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Loader2,
-  MapPin,
   MessageSquareText,
   Pencil,
   Plus,
@@ -19,7 +18,6 @@ import {
 } from "lucide-react";
 import type {
   AdminUser,
-  GovernorateGroup,
   GroupTaskItem,
   TaskAssigneeOption,
   TaskKind,
@@ -27,7 +25,7 @@ import type {
   TaskPriority,
   TaskStatus,
 } from "@/lib/backend";
-import { formatArabicDate, GOVERNORATE_FALLBACK_LIST } from "@/lib/constants";
+import { formatArabicDate } from "@/lib/constants";
 
 const PRIORITY_META: Record<TaskPriority, { label: string; cls: string }> = {
   low: {
@@ -69,8 +67,8 @@ const STATUS_META: Record<TaskStatus, { label: string; cls: string }> = {
 
 const METRIC_LABELS: Record<TaskMetricType, string> = {
   manual: "تحديث يدوي بواسطة المشرف",
-  members_total: "تلقائي: إجمالي أعضاء المحافظة",
-  members_approved: "تلقائي: الأعضاء المقبولون بالمحافظة",
+  members_total: "تلقائي: إجمالي أعضاء المجتمع",
+  members_approved: "تلقائي: الأعضاء المقبولون بالمجتمع",
 };
 
 function toDateTimeLocalValue(iso: string | null): string {
@@ -85,13 +83,7 @@ function toDateTimeLocalValue(iso: string | null): string {
   }
 }
 
-export function TasksTargetsSection({
-  admin,
-  governorates,
-}: {
-  admin: AdminUser;
-  governorates: GovernorateGroup[];
-}) {
+export function TasksTargetsSection({ admin }: { admin: AdminUser }) {
   const isSuper = admin.role === "super_admin";
   const [tasks, setTasks] = useState<GroupTaskItem[]>([]);
   const [assignees, setAssignees] = useState<TaskAssigneeOption[]>([]);
@@ -103,11 +95,10 @@ export function TasksTargetsSection({
   const [priorityFilter, setPriorityFilter] = useState<"all" | TaskPriority>(
     "all",
   );
-  const [govFilter, setGovFilter] = useState<string>("all");
   const [assignedToFilter, setAssignedToFilter] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");
 
-  const queryKey = `${kindFilter}:${statusFilter}:${priorityFilter}:${govFilter}:${assignedToFilter}:${reloadNonce}`;
+  const queryKey = `${kindFilter}:${statusFilter}:${priorityFilter}:${assignedToFilter}:${reloadNonce}`;
   const [resolvedKey, setResolvedKey] = useState("");
   const [nowMs, setNowMs] = useState(0);
   const isLoading = resolvedKey !== queryKey;
@@ -124,7 +115,6 @@ export function TasksTargetsSection({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [assignedTo, setAssignedTo] = useState<string>("");
-  const [governorateCode, setGovernorateCode] = useState<string>("all");
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [status, setStatus] = useState<TaskStatus>("todo");
   const [metricType, setMetricType] = useState<TaskMetricType>("members_total");
@@ -135,16 +125,6 @@ export function TasksTargetsSection({
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const govOptions = useMemo(
-    () =>
-      governorates.length > 0
-        ? governorates.map((g) => ({ code: g.code, nameAr: g.nameAr }))
-        : isSuper
-          ? GOVERNORATE_FALLBACK_LIST
-          : [],
-    [governorates, isSuper],
-  );
-
   useEffect(() => {
     let cancelled = false;
 
@@ -154,7 +134,6 @@ export function TasksTargetsSection({
         if (kindFilter !== "all") params.set("itemKind", kindFilter);
         if (statusFilter !== "all") params.set("status", statusFilter);
         if (priorityFilter !== "all") params.set("priority", priorityFilter);
-        if (govFilter !== "all") params.set("governorate", govFilter);
         if (isSuper && assignedToFilter !== "all") {
           params.set("assignedTo", assignedToFilter);
         }
@@ -200,7 +179,6 @@ export function TasksTargetsSection({
     };
   }, [
     assignedToFilter,
-    govFilter,
     isSuper,
     kindFilter,
     priorityFilter,
@@ -213,14 +191,12 @@ export function TasksTargetsSection({
   }
 
   function openCreateModal(defaultKind: TaskKind) {
-    const firstGroupAdmin = assignees.find((a) => a.role === "group_admin");
-    const suggestedGov = firstGroupAdmin?.managedGovernorates[0] ?? "all";
+    const firstMod = assignees.find((a) => a.role === "group_admin");
     setEditingTask(null);
     setItemKind(defaultKind);
     setTitle("");
     setDescription("");
-    setAssignedTo(firstGroupAdmin?.id ?? "");
-    setGovernorateCode(suggestedGov);
+    setAssignedTo(firstMod?.id ?? "");
     setPriority("medium");
     setStatus("todo");
     setMetricType(defaultKind === "target" ? "members_total" : "manual");
@@ -238,7 +214,6 @@ export function TasksTargetsSection({
     setTitle(task.title);
     setDescription(task.description);
     setAssignedTo(task.assignedTo ?? "");
-    setGovernorateCode(task.governorateCode);
     setPriority(task.priority);
     setStatus(task.status);
     setMetricType(task.metricType);
@@ -248,19 +223,6 @@ export function TasksTargetsSection({
     setDueDate(toDateTimeLocalValue(task.dueDate));
     setFormError(null);
     setShowModal(true);
-  }
-
-  function handleModalAssigneeChange(nextAssigneeId: string) {
-    setAssignedTo(nextAssigneeId);
-    const matched = assignees.find((a) => a.id === nextAssigneeId);
-    if (matched && matched.managedGovernorates.length > 0) {
-      if (
-        governorateCode === "all" ||
-        !matched.managedGovernorates.includes(governorateCode)
-      ) {
-        setGovernorateCode(matched.managedGovernorates[0]);
-      }
-    }
   }
 
   async function handleSaveModal(event: FormEvent<HTMLFormElement>) {
@@ -279,7 +241,7 @@ export function TasksTargetsSection({
         itemKind,
         title: title.trim(),
         description: description.trim(),
-        governorateCode,
+        governorateCode: "all",
         assignedTo: assignedTo || null,
         priority,
         status,
@@ -388,7 +350,6 @@ export function TasksTargetsSection({
         t.title.toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q) ||
         t.assignedToName.toLowerCase().includes(q) ||
-        t.governorateName.toLowerCase().includes(q) ||
         t.completionNotes.toLowerCase().includes(q),
     );
   }, [searchTerm, tasks]);
@@ -546,25 +507,11 @@ export function TasksTargetsSection({
               <option value="unassigned">غير مسند لمشرف محدد</option>
               {assignees.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.role === "super_admin" ? "Super" : "Group Admin"})
+                  {a.name} ({a.role === "super_admin" ? "Super Admin" : "مشرف"})
                 </option>
               ))}
             </select>
           )}
-
-          <select
-            aria-label="فلترة حسب المحافظة"
-            value={govFilter}
-            onChange={(e) => setGovFilter(e.target.value)}
-            className="rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none sm:text-sm"
-          >
-            <option value="all">{isSuper ? "كل المحافظات" : "كل جروباتي"}</option>
-            {govOptions.map((gov) => (
-              <option key={gov.code} value={gov.code}>
-                {gov.nameAr}
-              </option>
-            ))}
-          </select>
 
           <select
             aria-label="فلترة حسب الحالة"
@@ -619,7 +566,7 @@ export function TasksTargetsSection({
           </p>
           <p className="mt-1 text-xs text-slate-400">
             {isSuper
-              ? "اضغط «إضافة Task» أو «إضافة Target» لإسناد تكليف جديد لأي Group Admin."
+              ? "اضغط «إضافة Task» أو «إضافة Target» لإسناد تكليف جديد لأي مشرف."
               : "سيظهر هنا كل Task أو Target يكلفك به السوبر أدمن."}
           </p>
         </div>
@@ -673,11 +620,6 @@ export function TasksTargetsSection({
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${priInfo.cls}`}
                       >
                         {priInfo.label}
-                      </span>
-
-                      <span className="inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/5 px-2 py-0.5 text-[10px] text-slate-200">
-                        <MapPin className="h-2.5 w-2.5 text-[#FDC903]" />
-                        {task.governorateName}
                       </span>
                     </div>
 
@@ -773,7 +715,7 @@ export function TasksTargetsSection({
                       <UserCheck className="h-3.5 w-3.5 text-[#FDC903]" />
                       {task.assignedToName
                         ? `المسؤول: ${task.assignedToName}`
-                        : "عام لكل مسؤولي المحافظة"}
+                        : "عام لجميع المشرفين"}
                     </span>
 
                     {task.dueDate && (
@@ -1014,7 +956,7 @@ export function TasksTargetsSection({
                   required
                   placeholder={
                     itemKind === "target"
-                      ? "مثال: الوصول لـ 50 عضو في جروب القاهرة"
+                      ? "مثال: الوصول لـ 100 عضو في الـ Community"
                       : "مثال: تنشيط النقاش الأسبوعي ومراجعة الطلبات الجديدة"
                   }
                   value={title}
@@ -1040,54 +982,27 @@ export function TasksTargetsSection({
                 />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="task-assignee"
-                    className="mb-1 block text-xs font-medium text-slate-200"
-                  >
-                    إسناد إلى المشرف (Group Admin)
-                  </label>
-                  <select
-                    id="task-assignee"
-                    value={assignedTo}
-                    onChange={(e) => handleModalAssigneeChange(e.target.value)}
-                    className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none"
-                  >
-                    <option value="">عام لكل مسؤولي المحافظة المحددة</option>
-                    {assignees.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} (
-                        {a.role === "super_admin"
-                          ? "Super Admin"
-                          : `${a.managedGovernorates.length} محافظة`}
-                        )
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="task-gov"
-                    className="mb-1 block text-xs font-medium text-slate-200"
-                  >
-                    المحافظة / الجروب المستهدف
-                  </label>
-                  <select
-                    id="task-gov"
-                    value={governorateCode}
-                    onChange={(e) => setGovernorateCode(e.target.value)}
-                    className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none"
-                  >
-                    <option value="all">عام / كل نطاق المشرف</option>
-                    {govOptions.map((gov) => (
-                      <option key={gov.code} value={gov.code}>
-                        {gov.nameAr}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label
+                  htmlFor="task-assignee"
+                  className="mb-1 block text-xs font-medium text-slate-200"
+                >
+                  إسناد إلى المشرف
+                </label>
+                <select
+                  id="task-assignee"
+                  value={assignedTo}
+                  onChange={(e) => setAssignedTo(e.target.value)}
+                  className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none"
+                >
+                  <option value="">عام لجميع المشرفين</option>
+                  {assignees.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} (
+                      {a.role === "super_admin" ? "Super Admin" : "مشرف مجتمع"})
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Target Configuration */}
@@ -1109,10 +1024,10 @@ export function TasksTargetsSection({
                       className="w-full rounded-xl border border-white/12 bg-[#04143D] px-3 py-2 text-xs text-white focus:border-[#FDC903] focus:outline-none"
                     >
                       <option value="members_total">
-                        تلقائي: إجمالي أعضاء المحافظة المسجلين
+                        تلقائي: إجمالي أعضاء المجتمع المسجلين
                       </option>
                       <option value="members_approved">
-                        تلقائي: الأعضاء المقبولين بالمحافظة فقط
+                        تلقائي: الأعضاء المقبولين بالمجتمع فقط
                       </option>
                       <option value="manual">
                         تارجت يدوي (مثل عدد اللقاءات أو البوستات)

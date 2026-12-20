@@ -5,7 +5,6 @@ import {
   Check,
   Copy,
   Loader2,
-  MapPin,
   MessageCircle,
   Pencil,
   Save,
@@ -17,13 +16,11 @@ import {
   composeMemberWelcomeMessage,
   type CommunityMember,
   type CommunitySettings,
-  type GovernorateGroup,
   type MemberStatus,
   type ProjectStage,
 } from "@/lib/backend";
 import {
   formatArabicDate,
-  GOVERNORATE_FALLBACK_LIST,
   STAGE_LABELS,
   STAGE_OPTIONS,
   STATUS_OPTIONS,
@@ -31,17 +28,13 @@ import {
 
 export function MemberDetailDrawer({
   member,
-  isSuperAdmin = true,
   settings,
-  governorates,
   onClose,
   onUpdated,
   onDelete,
 }: {
   member: CommunityMember;
-  isSuperAdmin?: boolean;
   settings: CommunitySettings | null;
-  governorates?: GovernorateGroup[];
   onClose: () => void;
   onUpdated: (member: CommunityMember) => void;
   onDelete: (memberId: string) => Promise<void>;
@@ -50,7 +43,6 @@ export function MemberDetailDrawer({
   const [fullName, setFullName] = useState(member.fullName);
   const [email, setEmail] = useState(member.email);
   const [whatsapp, setWhatsapp] = useState(member.whatsapp);
-  const [governorate, setGovernorate] = useState(member.governorate);
   const [stage, setStage] = useState<ProjectStage>(member.stage);
   const [projectBrief, setProjectBrief] = useState(member.projectBrief);
 
@@ -61,19 +53,6 @@ export function MemberDetailDrawer({
   const [error, setError] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  const governorateOptions =
-    governorates && governorates.length > 0
-      ? governorates.map((g) => ({ code: g.code, nameAr: g.nameAr }))
-      : isSuperAdmin
-        ? GOVERNORATE_FALLBACK_LIST
-        : [];
-
-  const selectedGovName =
-    governorate === "unspecified"
-      ? "غير محدد"
-      : (governorateOptions.find((g) => g.code === governorate)?.nameAr ??
-        member.governorateName);
 
   async function handleSave() {
     setIsSaving(true);
@@ -89,7 +68,6 @@ export function MemberDetailDrawer({
         payload.fullName = fullName.trim();
         payload.email = email.trim();
         payload.whatsapp = whatsapp.trim();
-        payload.governorate = governorate;
         payload.stage = stage;
         payload.projectBrief = projectBrief.trim();
       }
@@ -114,7 +92,6 @@ export function MemberDetailDrawer({
       setFullName(data.member.fullName);
       setEmail(data.member.email);
       setWhatsapp(data.member.whatsapp);
-      setGovernorate(data.member.governorate);
       setStage(data.member.stage);
       setProjectBrief(data.member.projectBrief);
       setStatus(data.member.status);
@@ -142,19 +119,9 @@ export function MemberDetailDrawer({
   const previewMember = {
     fullName,
     whatsapp,
-    governorate,
-    governorateName: selectedGovName,
   };
-  const welcomePreview = composeMemberWelcomeMessage(
-    previewMember,
-    settings,
-    governorates,
-  );
-  const waUrl = buildPersonalizedWhatsAppUrl(
-    previewMember,
-    settings,
-    governorates,
-  );
+  const welcomePreview = composeMemberWelcomeMessage(previewMember, settings);
+  const waUrl = buildPersonalizedWhatsAppUrl(previewMember, settings);
 
   return (
     <div
@@ -170,7 +137,7 @@ export function MemberDetailDrawer({
               {member.fullName}
             </h2>
             <p className="text-xs text-slate-400">
-              {member.governorateName} • {STAGE_LABELS[member.stage]}
+              {STAGE_LABELS[member.stage]}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -255,51 +222,25 @@ export function MemberDetailDrawer({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="edit-governorate"
-                    className="mb-1 block text-xs text-slate-300"
-                  >
-                    المحافظة
-                  </label>
-                  <select
-                    id="edit-governorate"
-                    value={governorate}
-                    onChange={(e) => setGovernorate(e.target.value)}
-                    className="w-full rounded-xl border border-white/12 bg-[#04143D] px-3 py-2 text-xs text-white focus:border-[#FDC903] focus:outline-none"
-                  >
-                    {isSuperAdmin && (
-                      <option value="unspecified">غير محدد</option>
-                    )}
-                    {governorateOptions.map((gov) => (
-                      <option key={gov.code} value={gov.code}>
-                        {gov.nameAr}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="edit-stage"
-                    className="mb-1 block text-xs text-slate-300"
-                  >
-                    مرحلة المشروع
-                  </label>
-                  <select
-                    id="edit-stage"
-                    value={stage}
-                    onChange={(e) => setStage(e.target.value as ProjectStage)}
-                    className="w-full rounded-xl border border-white/12 bg-[#04143D] px-3 py-2 text-xs text-white focus:border-[#FDC903] focus:outline-none"
-                  >
-                    {STAGE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label
+                  htmlFor="edit-stage"
+                  className="mb-1 block text-xs text-slate-300"
+                >
+                  مرحلة المشروع
+                </label>
+                <select
+                  id="edit-stage"
+                  value={stage}
+                  onChange={(e) => setStage(e.target.value as ProjectStage)}
+                  className="w-full rounded-xl border border-white/12 bg-[#04143D] px-3 py-2 text-xs text-white focus:border-[#FDC903] focus:outline-none"
+                >
+                  {STAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
@@ -347,14 +288,6 @@ export function MemberDetailDrawer({
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-slate-400">المحافظة</span>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#FDC903]/30 bg-[#FDC903]/10 px-2.5 py-0.5 text-xs font-medium text-[#FDC903]">
-                    <MapPin className="h-3 w-3" aria-hidden="true" />
-                    <span>{member.governorateName}</span>
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-slate-400">رقم الواتساب</span>
                   <span dir="ltr" className="font-latin text-xs text-slate-100">
                     {member.whatsapp}
@@ -370,11 +303,7 @@ export function MemberDetailDrawer({
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#FDC903]/35 bg-[#FDC903]/12 px-4 py-2.5 text-xs font-bold text-[#FFD93D] transition-colors hover:bg-[#FDC903]/20"
                     >
                       <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>
-                        {welcomePreview.matchedGroupName
-                          ? `إرسال ترحيب + رابط جروب ${welcomePreview.matchedGroupName}`
-                          : "إرسال رسالة ترحيب جاهزة على واتساب"}
-                      </span>
+                      <span>إرسال ترحيب + رابط الـ Community على واتساب</span>
                     </a>
                     <p className="rounded-xl border border-white/[0.06] bg-[#04143D]/70 p-2.5 text-[11px] leading-5 whitespace-pre-line text-slate-400">
                       {welcomePreview.message}

@@ -4,40 +4,21 @@ import { useState, type FormEvent } from "react";
 import { Loader2, UserPlus, X } from "lucide-react";
 import type {
   CommunityMember,
-  GovernorateGroup,
   MemberStatus,
   ProjectStage,
 } from "@/lib/backend";
-import {
-  GOVERNORATE_FALLBACK_LIST,
-  STAGE_OPTIONS,
-  STATUS_OPTIONS,
-} from "@/lib/constants";
+import { STAGE_OPTIONS, STATUS_OPTIONS } from "@/lib/constants";
 
 export function AddMemberModal({
-  isSuperAdmin,
-  governorates,
   onClose,
   onCreated,
 }: {
-  isSuperAdmin: boolean;
-  governorates: GovernorateGroup[];
   onClose: () => void;
   onCreated: (member: CommunityMember) => void;
 }) {
-  const govOptions =
-    governorates.length > 0
-      ? governorates.map((g) => ({ code: g.code, nameAr: g.nameAr }))
-      : isSuperAdmin
-        ? GOVERNORATE_FALLBACK_LIST
-        : [];
-
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
-  const [governorate, setGovernorate] = useState(
-    govOptions[0]?.code ?? (isSuperAdmin ? "cairo" : ""),
-  );
 
   const [stage, setStage] = useState<ProjectStage>("idea");
   const [status, setStatus] = useState<MemberStatus>("approved");
@@ -60,7 +41,7 @@ export function AddMemberModal({
           email: email.trim(),
           countryCode: "EG",
           whatsapp: whatsapp.trim(),
-          governorate,
+          governorate: "unspecified",
           stage,
           status,
           projectBrief: projectBrief.trim(),
@@ -171,29 +152,7 @@ export function AddMemberModal({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="add-governorate"
-                className="mb-1 block text-xs font-medium text-slate-200"
-              >
-                المحافظة
-              </label>
-              <select
-                id="add-governorate"
-                value={governorate}
-                onChange={(e) => setGovernorate(e.target.value)}
-                className="w-full rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-white focus:border-[#FDC903] focus:outline-none"
-              >
-                {isSuperAdmin && <option value="unspecified">غير محدد</option>}
-                {govOptions.map((gov) => (
-                  <option key={gov.code} value={gov.code}>
-                    {gov.nameAr}
-                  </option>
-                ))}
-              </select>
-            </div>
-
+          <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="add-stage"

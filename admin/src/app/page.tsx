@@ -23,7 +23,6 @@ async function AdminGate({
   const stageRaw = getSingleParam(rawParams.stage);
   const statusRaw = getSingleParam(rawParams.status);
   const sortRaw = getSingleParam(rawParams.sort);
-  const governorate = getSingleParam(rawParams.governorate)?.trim() || "all";
   const search = getSingleParam(rawParams.search)?.trim() || "";
   const pageRaw = Number(getSingleParam(rawParams.page) || "1");
 
@@ -44,7 +43,6 @@ async function AdminGate({
     limit: "20",
     stage,
     status,
-    governorate,
     sort,
   });
   if (search) {
@@ -63,14 +61,13 @@ async function AdminGate({
     return <AdminDashboard admin={bootstrap.admin} />;
   }
 
-  const initialQueryKey = `${page}:${stage}:${status}:${governorate}:${sort}:${search}:0`;
+  const initialQueryKey = `${page}:${stage}:${status}:${sort}:${search}:0`;
 
   return (
     <AdminDashboard
       admin={bootstrap.data.admin!}
       initialMembersData={bootstrap.data.membersData}
       initialSettings={bootstrap.data.settings}
-      initialGovernorates={bootstrap.data.governorates}
       initialQueryKey={initialQueryKey}
     />
   );

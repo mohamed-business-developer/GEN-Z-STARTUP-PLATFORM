@@ -4,7 +4,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   Loader2,
-  MapPin,
   Pencil,
   Plus,
   Shield,
@@ -15,20 +14,13 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import type {
-  AdminAccount,
-  AdminRole,
-  AdminUser,
-  GovernorateGroup,
-} from "@/lib/backend";
-import { formatArabicDate, GOVERNORATE_FALLBACK_LIST } from "@/lib/constants";
+import type { AdminAccount, AdminRole, AdminUser } from "@/lib/backend";
+import { formatArabicDate } from "@/lib/constants";
 
 export function AdminAccountsSection({
   currentAdmin,
-  governorates,
 }: {
   currentAdmin: AdminUser;
-  governorates: GovernorateGroup[];
 }) {
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -47,19 +39,9 @@ export function AdminAccountsSection({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<AdminRole>("group_admin");
-  const [managedGovs, setManagedGovs] = useState<string[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-
-  const govOptions =
-    governorates.length > 0
-      ? governorates.map((g) => ({ code: g.code, nameAr: g.nameAr }))
-      : GOVERNORATE_FALLBACK_LIST;
-
-  const govNameMap = new Map(
-    govOptions.map((g) => [g.code, g.nameAr] as const),
-  );
 
   useEffect(() => {
     let cancelled = false;
@@ -108,7 +90,6 @@ export function AdminAccountsSection({
     setEmail("");
     setPassword("");
     setRole("group_admin");
-    setManagedGovs([]);
     setIsActive(true);
     setFormError(null);
     setShowModal(true);
@@ -120,18 +101,9 @@ export function AdminAccountsSection({
     setEmail(account.email);
     setPassword("");
     setRole(account.role);
-    setManagedGovs(account.managedGovernorates);
     setIsActive(account.isActive);
     setFormError(null);
     setShowModal(true);
-  }
-
-  function toggleGovSelection(code: string) {
-    setManagedGovs((prev) =>
-      prev.includes(code)
-        ? prev.filter((item) => item !== code)
-        : [...prev, code],
-    );
   }
 
   async function handleSaveAccount(event: FormEvent<HTMLFormElement>) {
@@ -143,18 +115,13 @@ export function AdminAccountsSection({
       return;
     }
 
-    if (role === "group_admin" && managedGovs.length === 0) {
-      setFormError("اختر محافظة واحدة على الأقل لهذا الـ Group Admin.");
-      return;
-    }
-
     setIsSaving(true);
     try {
       const payload: Record<string, unknown> = {
         name: name.trim(),
         email: email.trim(),
         role,
-        managedGovernorates: role === "super_admin" ? [] : managedGovs,
+        managedGovernorates: [],
         isActive,
       };
       if (password.trim()) {
@@ -259,9 +226,11 @@ export function AdminAccountsSection({
                 إدارة حسابات المشرفين والصلاحيات
               </h2>
               <p className="mt-0.5 text-xs leading-5 text-slate-300">
-                أضف مشرفين بدور <strong className="text-[#FDC903]">Super Admin</strong>{" "}
-                (صلاحية كاملة) أو <strong className="text-sky-300">Group Admin</strong>{" "}
-                لإدارة جروبات ومحتوى محافظات محددة.
+                أضف مشرفين بدور{" "}
+                <strong className="text-[#FDC903]">Super Admin</strong> (صلاحية
+                كاملة) أو{" "}
+                <strong className="text-sky-300">مشرف مجتمع (Group Admin)</strong>{" "}
+                لإدارة الأعضاء وتنفيذ المهام والأهداف داخل الـ Community.
               </p>
             </div>
           </div>
@@ -281,7 +250,7 @@ export function AdminAccountsSection({
             Super Admins: {superCount}
           </span>
           <span className="rounded-xl border border-sky-400/30 bg-sky-400/10 px-3 py-1.5 font-semibold text-sky-300">
-            Group Admins: {groupAdminCount}
+            مشرفو المجتمع: {groupAdminCount}
           </span>
         </div>
       </div>
@@ -350,7 +319,7 @@ export function AdminAccountsSection({
                         ) : (
                           <ShieldAlert className="h-3 w-3" />
                         )}
-                        {isSuper ? "Super Admin" : "Group Admin"}
+                        {isSuper ? "Super Admin" : "مشرف مجتمع"}
                       </span>
 
                       <span
@@ -365,36 +334,23 @@ export function AdminAccountsSection({
                     </div>
                   </div>
 
-                  {/* Scope Pills */}
+                  {/* Scope Pill */}
                   <div className="rounded-xl border border-white/[0.07] bg-[#020D2B]/70 p-3">
                     {isSuper ? (
                       <p className="inline-flex items-center gap-1.5 text-xs text-[#FFD93D]">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>
-                          تحكم كامل بجميع المحافظات الـ 28 والإعدادات والحسابات
+                          تحكم كامل بجميع الأعضاء والمهام والإعدادات والحسابات
                         </span>
                       </p>
-                    ) : acc.managedGovernorates.length === 0 ? (
-                      <p className="text-xs text-amber-300">
-                        لم يتم تعيين أي محافظات لهذا الحساب بعد.
-                      </p>
                     ) : (
-                      <div className="space-y-1.5">
-                        <p className="text-[11px] text-slate-400">
-                          المحافظات المسندة ({acc.managedGovernorates.length}):
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {acc.managedGovernorates.map((code) => (
-                            <span
-                              key={code}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#FDC903]/25 bg-[#FDC903]/[0.08] px-2 py-0.5 text-[11px] text-[#FFD93D]"
-                            >
-                              <MapPin className="h-2.5 w-2.5" />
-                              {govNameMap.get(code) ?? code}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
+                      <p className="inline-flex items-center gap-1.5 text-xs text-sky-200">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-sky-300" />
+                        <span>
+                          إدارة الأعضاء ومتابعة الطلبات وتنفيذ المهام والأهداف داخل
+                          الـ Community
+                        </span>
+                      </p>
                     )}
                   </div>
                 </div>
@@ -585,11 +541,11 @@ export function AdminAccountsSection({
                     }`}
                   >
                     <p className="text-xs font-bold text-sky-300">
-                      Group Admin (مسؤول جروب)
+                      مشرف مجتمع (Group Admin)
                     </p>
                     <p className="mt-1 text-[11px] leading-5 text-slate-300">
-                      يدير أعضاء، روابط، قوانين، محتوى، وتقويم ومهام المحافظات
-                      المعيّنة له فقط.
+                      يدير الأعضاء، يتابع الطلبات، وينفّذ المهام والـ Targets داخل
+                      الـ Community.
                     </p>
                   </button>
 
@@ -606,63 +562,12 @@ export function AdminAccountsSection({
                       Super Admin (مدير أعلى)
                     </p>
                     <p className="mt-1 text-[11px] leading-5 text-slate-300">
-                      تحكم كامل في المنصة، حسابات الإدارة، سجل النشاط، وجميع
-                      المحافظات.
+                      تحكم كامل في المنصة، حسابات الإدارة، سجل النشاط، وإعدادات
+                      الـ Community.
                     </p>
                   </button>
                 </div>
               </div>
-
-              {/* Assigned Governorates Grid */}
-              {role === "group_admin" && (
-                <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#020D2B]/70 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">
-                      اختر المحافظات المسندة ({managedGovs.length} من{" "}
-                      {govOptions.length})
-                    </span>
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setManagedGovs(govOptions.map((g) => g.code))
-                        }
-                        className="cursor-pointer text-[#FDC903] hover:underline"
-                      >
-                        تحديد الكل
-                      </button>
-                      <span className="text-slate-600">|</span>
-                      <button
-                        type="button"
-                        onClick={() => setManagedGovs([])}
-                        className="cursor-pointer text-slate-400 hover:text-white"
-                      >
-                        مسح الاختيار
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                    {govOptions.map((gov) => {
-                      const selected = managedGovs.includes(gov.code);
-                      return (
-                        <button
-                          key={gov.code}
-                          type="button"
-                          onClick={() => toggleGovSelection(gov.code)}
-                          className={`cursor-pointer truncate rounded-lg border px-2.5 py-1.5 text-right text-xs transition-colors ${
-                            selected
-                              ? "border-[#FDC903] bg-[#FDC903]/15 font-semibold text-[#FFD93D]"
-                              : "border-white/10 bg-[#04143D]/70 text-slate-300 hover:border-white/25"
-                          }`}
-                        >
-                          {gov.nameAr}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
 
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-200">
                 <input

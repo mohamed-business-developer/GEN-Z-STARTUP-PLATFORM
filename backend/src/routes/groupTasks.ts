@@ -79,15 +79,6 @@ function computeEffectiveCurrentValue(
     return entry ? pick(entry) : 0;
   }
 
-  if (Array.isArray(row.assigned_govs) && row.assigned_govs.length > 0) {
-    let sum = 0;
-    for (const govCode of row.assigned_govs) {
-      const entry = countsMap.get(govCode);
-      if (entry) sum += pick(entry);
-    }
-    return sum;
-  }
-
   let totalSum = 0;
   for (const entry of countsMap.values()) {
     totalSum += pick(entry);
@@ -110,7 +101,7 @@ function serializeTask(row: TaskRow, countsMap: MemberCountsMap) {
     governorateCode: row.governorate_code,
     governorateName:
       row.governorate_code === "all"
-        ? "عام / كل نطاق المشرف"
+        ? "المجتمع العام"
         : getGovernorateNameAr(row.governorate_code),
     assignedTo: row.assigned_to,
     assignedToName: row.assigned_to_name ?? "",
@@ -182,10 +173,13 @@ groupTasksRouter.get("/", async (req, res, next) => {
     const params: unknown[] = [];
 
     if (!isSuperAdmin(authAdmin)) {
-      if (governorate !== "all" && !canAccessGovernorate(authAdmin, governorate)) {
+      if (
+        governorate !== "all" &&
+        !canAccessGovernorate(authAdmin, governorate)
+      ) {
         res.status(403).json({
           ok: false,
-          message: "ليس لديك صلاحية للوصول لمهام هذه المحافظة.",
+          message: "ليس لديك صلاحية للوصول إلى هذه التصفية.",
         });
         return;
       }
@@ -195,7 +189,7 @@ groupTasksRouter.get("/", async (req, res, next) => {
       params.push(authAdmin.managedGovernorates);
       const govsIdx = params.length;
       conditions.push(
-        `(t.assigned_to = $${subIdx} OR (t.assigned_to IS NULL AND t.governorate_code = ANY($${govsIdx}::text[])))`,
+        `(t.assigned_to = $${subIdx} OR (t.assigned_to IS NULL AND (t.governorate_code = 'all' OR t.governorate_code = ANY($${govsIdx}::text[]))))`,
       );
     } else if (assignedTo !== "all") {
       if (assignedTo === "unassigned") {
@@ -447,7 +441,8 @@ groupTasksRouter.patch("/:id", async (req, res, next) => {
       const ownsTask =
         existing.assigned_to === authAdmin.sub ||
         (existing.assigned_to === null &&
-          canAccessGovernorate(authAdmin, existing.governorate_code));
+          (existing.governorate_code === "all" ||
+            canAccessGovernorate(authAdmin, existing.governorate_code)));
       if (!ownsTask) {
         res.status(403).json({
           ok: false,

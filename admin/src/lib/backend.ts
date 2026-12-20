@@ -179,54 +179,31 @@ export function buildWhatsAppUrl(
     : `https://wa.me/${digits}`;
 }
 
-/** Composes the personalized welcome message preferring governorate-specific template when set. */
+/** Composes a personalized welcome message with the main Community invite URL when configured. */
 export function composeMemberWelcomeMessage(
-  member: Pick<CommunityMember, "fullName" | "governorate" | "governorateName">,
+  member: Pick<CommunityMember, "fullName">,
   settings: CommunitySettings | null,
-  governorates?: GovernorateGroup[],
-): { message: string; matchedGroupName: string | null } {
+): { message: string } {
   const firstName = member.fullName.split(" ")[0] || member.fullName;
-  const matchedGroup = governorates?.find((g) => g.code === member.governorate);
-
   const template =
-    matchedGroup?.welcomeTemplate?.trim() ||
     settings?.welcomeMessageTemplate ||
     "أهلاً بك يا {name} في مجتمع Gen Z Startup! يسعدنا انضمامك معانا.";
   let message = template.replaceAll("{name}", firstName);
 
-  const activeGroupInvite =
-    matchedGroup?.isActive && matchedGroup.inviteUrl.trim()
-      ? matchedGroup.inviteUrl.trim()
-      : "";
-  const groupUrl = activeGroupInvite || settings?.effectiveInviteUrl || "";
-
-  if (groupUrl) {
-    const label = activeGroupInvite
-      ? `جروب ${member.governorateName}`
-      : "جروب المجتمع";
-    message += `\nرابط الانضمام لـ${label}: ${groupUrl}`;
+  const communityUrl = settings?.effectiveInviteUrl?.trim() || "";
+  if (communityUrl) {
+    message += `\nرابط الانضمام للـ Community: ${communityUrl}`;
   }
 
-  return {
-    message,
-    matchedGroupName: activeGroupInvite ? member.governorateName : null,
-  };
+  return { message };
 }
 
 /** Builds a ready-to-send WhatsApp deep link using the member's personalized welcome message. */
 export function buildPersonalizedWhatsAppUrl(
-  member: Pick<
-    CommunityMember,
-    "fullName" | "whatsapp" | "governorate" | "governorateName"
-  >,
+  member: Pick<CommunityMember, "fullName" | "whatsapp">,
   settings: CommunitySettings | null,
-  governorates?: GovernorateGroup[],
 ): string | null {
-  const { message } = composeMemberWelcomeMessage(
-    member,
-    settings,
-    governorates,
-  );
+  const { message } = composeMemberWelcomeMessage(member, settings);
   return buildWhatsAppUrl(member.whatsapp, message);
 }
 

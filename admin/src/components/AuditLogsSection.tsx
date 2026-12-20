@@ -6,34 +6,28 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
-  MapPin,
   Search,
 } from "lucide-react";
-import type { AuditLogEntry, GovernorateGroup } from "@/lib/backend";
-import { formatArabicDate, GOVERNORATE_FALLBACK_LIST } from "@/lib/constants";
+import type { AuditLogEntry } from "@/lib/backend";
+import { formatArabicDate } from "@/lib/constants";
 
 const ENTITY_LABELS: Record<string, string> = {
   member: "الأعضاء",
-  governorate: "جروبات المحافظات",
+  governorate: "جروبات المحافظات (سابقاً)",
   task: "المهام والأهداف",
   admin: "حسابات الإدارة",
   settings: "الإعدادات العامة",
 };
 
-export function AuditLogsSection({
-  governorates,
-}: {
-  governorates: GovernorateGroup[];
-}) {
+export function AuditLogsSection() {
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [entityType, setEntityType] = useState("all");
-  const [govFilter, setGovFilter] = useState("all");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const queryKey = `${page}:${entityType}:${govFilter}:${debouncedSearch}`;
+  const queryKey = `${page}:${entityType}:${debouncedSearch}`;
   const [resolvedKey, setResolvedKey] = useState("");
   const isLoading = resolvedKey !== queryKey;
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +51,6 @@ export function AuditLogsSection({
           page: String(page),
           limit: "30",
           entityType,
-          governorate: govFilter,
         });
         if (debouncedSearch) params.set("search", debouncedSearch);
 
@@ -96,12 +89,7 @@ export function AuditLogsSection({
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, entityType, govFilter, page, queryKey]);
-
-  const govOptions =
-    governorates.length > 0
-      ? governorates.map((g) => ({ code: g.code, nameAr: g.nameAr }))
-      : GOVERNORATE_FALLBACK_LIST;
+  }, [debouncedSearch, entityType, page, queryKey]);
 
   return (
     <div className="space-y-5">
@@ -117,7 +105,7 @@ export function AuditLogsSection({
               </h2>
               <p className="mt-0.5 text-xs text-slate-300">
                 متابعة فورية لكل التعديلات والإجراءات التي ينفذها السوبر أدمن
-                ومسؤولو الجروبات.
+                والمشرفون.
               </p>
             </div>
           </div>
@@ -154,26 +142,8 @@ export function AuditLogsSection({
             <option value="all">كل الأقسام</option>
             <option value="member">الأعضاء</option>
             <option value="task">المهام والأهداف</option>
-            <option value="governorate">جروبات المحافظات</option>
             <option value="admin">حسابات الإدارة</option>
             <option value="settings">الإعدادات العامة</option>
-          </select>
-
-          <select
-            aria-label="فلترة حسب المحافظة"
-            value={govFilter}
-            onChange={(e) => {
-              setGovFilter(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-xl border border-white/12 bg-[#020D2B] px-3 py-2.5 text-xs text-slate-200 focus:border-[#FDC903] focus:outline-none sm:text-sm"
-          >
-            <option value="all">كل المحافظات</option>
-            {govOptions.map((gov) => (
-              <option key={gov.code} value={gov.code}>
-                {gov.nameAr}
-              </option>
-            ))}
           </select>
         </div>
       </div>
@@ -221,12 +191,6 @@ export function AuditLogsSection({
                       <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
                         {ENTITY_LABELS[log.entityType] ?? log.entityType}
                       </span>
-                      {log.governorateName && (
-                        <span className="inline-flex items-center gap-0.5 rounded-md border border-[#FDC903]/25 bg-[#FDC903]/[0.08] px-2 py-0.5 text-[10px] text-[#FFD93D]">
-                          <MapPin className="h-2.5 w-2.5" />
-                          {log.governorateName}
-                        </span>
-                      )}
                     </div>
                     <p className="text-xs leading-6 text-slate-200">
                       {log.summary}
