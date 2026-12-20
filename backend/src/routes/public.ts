@@ -1,8 +1,8 @@
 import { waitUntil } from "@vercel/functions";
 import { Router } from "express";
-import { resolveGovernorateInvite } from "../db/governorates.js";
 import { getPool } from "../db/pool.js";
 import { getCommunitySettings } from "../db/settings.js";
+import { getGovernorateNameAr } from "../lib/governorates.js";
 import { sendNewMemberNotificationEmail } from "../lib/mailer.js";
 import { registerSchema } from "../lib/validation.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
@@ -112,36 +112,34 @@ publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
       return;
     }
 
-    const [inserted, govInvite] = await Promise.all([
-      pool.query<{
-        id: string;
-        full_name: string;
-        governorate: string;
-        stage: "idea" | "mvp" | "live";
-        status: string;
-        created_at: string;
-      }>(
-        `INSERT INTO members (full_name, email, whatsapp, governorate, stage, project_brief)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, full_name, governorate, stage, status, created_at`,
-        [fullName, email, whatsapp, governorate, stage, projectBrief],
-      ),
-      resolveGovernorateInvite(governorate),
-    ]);
+    const inserted = await pool.query<{
+      id: string;
+      full_name: string;
+      stage: "idea" | "mvp" | "live";
+      status: string;
+      created_at: string;
+    }>(
+      `INSERT INTO members (full_name, email, whatsapp, governorate, stage, project_brief)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, full_name, stage, status, created_at`,
+      [fullName, email, whatsapp, governorate, stage, projectBrief],
+    );
 
     const member = inserted.rows[0];
-    const finalInviteUrl = govInvite.inviteUrl ?? settings.effectiveInviteUrl;
+    const finalInviteUrl = settings.effectiveInviteUrl;
+    const governorateName =
+      governorate && governorate !== "unspecified"
+        ? getGovernorateNameAr(governorate)
+        : undefined;
 
     res.status(201).json({
       ok: true,
       memberId: member.id,
       memberName: member.full_name,
-      governorate: member.governorate,
-      governorateName: govInvite.governorateName,
       platform: settings.communityPlatform,
       inviteUrl: finalInviteUrl,
       inviteConfigured: Boolean(finalInviteUrl),
-      inviteMatchedGovernorate: govInvite.matchedGovernorate,
+      inviteMatchedGovernorate: false,
     });
 
     if (
@@ -155,7 +153,7 @@ publicRouter.post("/register", registerRateLimiter, async (req, res, next) => {
           fullName: member.full_name,
           email,
           whatsapp,
-          governorateName: govInvite.governorateName,
+          governorateName,
           stage: member.stage,
           projectBrief,
           createdAt: member.created_at,

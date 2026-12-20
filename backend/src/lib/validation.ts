@@ -78,9 +78,10 @@ export const registerSchema = z
       ),
     countryCode: z.string().trim().max(8).optional().default("EG"),
     whatsapp: z.string({ required_error: "رقم الواتساب مطلوب." }),
-    governorate: z.enum(GOVERNORATE_CODES, {
-      errorMap: () => ({ message: "من فضلك اختر محافظتك الحالية." }),
-    }),
+    governorate: z
+      .enum(["unspecified", ...GOVERNORATE_CODES])
+      .optional()
+      .default("unspecified"),
     stage: z.enum(PROJECT_STAGES, {
       errorMap: () => ({ message: "اختر مرحلة مشروعك الحالية." }),
     }),

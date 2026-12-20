@@ -2,7 +2,7 @@ import { ArrowDownLeft, CheckCircle2, Sparkles } from "lucide-react";
 
 const HERO_HIGHLIGHTS = [
   "تسجيل في أقل من دقيقة",
-  "تحويل مباشر لجروب المجتمع",
+  "دخول مباشر للـ Community",
   "بدون أي تعقيد أو خطوات زيادة",
 ];
 
